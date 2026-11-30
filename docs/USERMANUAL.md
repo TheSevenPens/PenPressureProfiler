@@ -28,6 +28,11 @@ Terms used here are defined in [GLOSSARY.md](GLOSSARY.md).
 3. Connect the tablet to the PC normally (driver installed).
 4. Launch PenPressureProfiler.
 
+**Tested scale:** U.S. Solid USS-DBS86-5 balance (9600 baud). The app reads
+weights from it, but this scale doesn't accept commands over serial — tare and
+zero must be done with the scale's own buttons. (The Scale page shows the same
+note.)
+
 ---
 
 ## Interface Overview

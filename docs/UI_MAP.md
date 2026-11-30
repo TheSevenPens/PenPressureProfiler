@@ -77,7 +77,7 @@ heading wrapper) — it holds two overlapping `DockPanel`s, one per mode, each a
 | `row_scale` | StatusDotRow | DEVICES → Scale row; tri-state dot (red = no port / error, yellow = idle, green = reading) |
 | `comboBox_comport` | ComboBox | Available `SerialPort.GetPortNames()` (Scale row) |
 | `btn_scale_record` | Button | Toggle scale read (Scale row); label "Start" / "Stop" |
-| `btn_scale_tare` | Button | Tare/zero the scale (Scale row). **`IsVisible=False`** — hidden; the current scale ignores the `T\r\n` command, wiring kept for later |
+| *(tested-scale note)* | TextBlock | Under the Scale row: "Tested with the U.S. Solid USS-DBS86-5 balance (9600 baud)…" — reads weights only; the scale accepts no serial commands, so tare/zero is done on the scale itself. |
 | `row_logging` | StatusDotRow | DEVICES → Logging row; dot green when CSV logging active |
 | `btn_log_toggle` | Button | Toggle CSV logging (Logging row); label "Start Logging" / "Stop Logging" |
 | *(folder button, no x:Name)* | Button (📁) | `btn_open_log_folder_Click` — opens `Documents\PenPressureProfiler\Logs\` (Logging row) |

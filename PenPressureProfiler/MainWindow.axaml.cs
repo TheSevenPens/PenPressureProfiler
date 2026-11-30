@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ScottPlot;
 using System.Diagnostics;
 using System.Globalization;
@@ -51,7 +52,13 @@ public partial class MainWindow : Window
     // ── Stability ─────────────────────────────────────────────────────────────────
 
     private readonly StabilityController _stabilityController = new();
-    private bool     _stabilityEnabled;
+    // Setter refreshes the Start/Stop button + REC indicator from any path.
+    private bool _stabilityEnabled
+    {
+        get => _stabilityEnabledValue;
+        set { _stabilityEnabledValue = value; UpdateCaptureIndicators(); }
+    }
+    private bool _stabilityEnabledValue;
 
     private readonly List<double> _stabilityRawX         = [];
     private readonly List<double> _stabilityRawY         = [];
@@ -104,7 +111,13 @@ public partial class MainWindow : Window
     private bool _applyingTolerancePreset;
 
     private readonly AccumulatorController _accumulatorController = new();
-    private bool _accumulatorEnabled;
+    // Setter refreshes the Start/Stop button + REC indicator from any path.
+    private bool _accumulatorEnabled
+    {
+        get => _accumulatorEnabledValue;
+        set { _accumulatorEnabledValue = value; UpdateCaptureIndicators(); }
+    }
+    private bool _accumulatorEnabledValue;
 
     // Open scale-lag measurement tool (non-modal). While set, live pen/scale
     // samples are forwarded to it. Cleared when the window closes.
@@ -199,7 +212,14 @@ public partial class MainWindow : Window
             WindowTransparencyLevel.None
         };
 
+        // Apply the saved theme before the window is built so it never
+        // flashes the wrong colours on startup.
+        ApplyTheme(AppThemeNames.Parse(_userSettings.Theme));
+
         InitializeComponent();
+        InitThemePicker();
+        InitHotkeyList();
+        UpdateCaptureIndicators();
         // The pivot's first SelectionChanged fires inside InitializeComponent,
         // before the pages exist, so sync the visible page once they do.
         ShowPivotPage();
@@ -222,9 +242,15 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent,     OnDrop);
 
+        // Capture hotkeys (Space = Start/Stop, Delete/Backspace = Clear) on the
+        // capture pages. Tunnel so it runs before the focused control (e.g. a
+        // focused button would otherwise also "click" on Space).
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent,   OnWindowKeyUp,   RoutingStrategies.Tunnel);
+
         // PenInputSurface overlays the charts — forward wheel as zoom and
-        // right-click to reset view. (Pointer-moved handling for space-pan
-        // was removed when the keyboard hotkeys were dropped.)
+        // right-click to reset view. (Space-held pan was removed; Space now
+        // toggles capture — see OnWindowKeyDown.)
         PenInputSurface.PointerWheelChanged += OnChartAreaWheel;
         PenInputSurface.PointerPressed      += OnChartAreaPointerPressed;
 
@@ -350,7 +376,6 @@ public partial class MainWindow : Window
 
         if (group_curve_capture is not null)        group_curve_capture.IsVisible        = curveLike;
         if (group_accumulator_settings is not null) group_accumulator_settings.IsVisible = accumulator;
-        if (group_accumulator_options  is not null) group_accumulator_options.IsVisible  = accumulator;
 
         stabilityPlotView.IsVisible = capture;
         monitorView.IsVisible       = timeseries;
@@ -401,7 +426,6 @@ public partial class MainWindow : Window
         {
             case "Accumulator":
                 SetActiveTab("accumulator");
-                btn_accumulator_enable.Content = _accumulatorEnabled ? "Stop" : "Start";
                 RefreshAccumulatorPlot();
                 UpdateAccumulatorData();
                 break;
@@ -581,9 +605,6 @@ public partial class MainWindow : Window
         await StartScaleIfIdleAsync();
     }
 
-    private void btn_scale_tare_Click(object? sender, RoutedEventArgs e)
-        => _scaleManager.SendTare();
-
     /// <summary>
     /// Starts the scale read loop if it isn't already running and a COM port
     /// is selected. No-op otherwise — silently ignored when no port is
@@ -648,6 +669,7 @@ public partial class MainWindow : Window
     private const int ScalePageIndex  = 4;
     private const int TabletPageIndex = 5;
     private const int AboutPageIndex  = 6;
+    private const int SettingsPageIndex = 7;
 
     /// <summary>Selects the iaf / max navigation item for a measure (e.g. after
     /// loading an accumulator file), if an accumulator item is showing.</summary>
@@ -667,6 +689,7 @@ public partial class MainWindow : Window
         page_scale.IsVisible    = i == ScalePageIndex;
         page_tablet.IsVisible   = i == TabletPageIndex;
         page_about.IsVisible    = i == AboutPageIndex;
+        page_settings.IsVisible = i == SettingsPageIndex;
 
         // Visiting scale/tablet leaves the analysis mode as it was.
         if (_viewModeReady && i < PivotModes.Length)
@@ -674,6 +697,46 @@ public partial class MainWindow : Window
             if (PivotModes[i].Target is { } target) SetAccumTarget(target);
             SetViewMode(PivotModes[i].Mode);
         }
+    }
+
+    // ── Settings: theme ──────────────────────────────────────────────────────
+
+    private static readonly AppTheme[] ThemeChoices = [AppTheme.System, AppTheme.Light, AppTheme.Dark];
+    private bool _suppressThemeSave;
+
+    /// <summary>Fills the theme picker and selects the saved choice without
+    /// re-saving it.</summary>
+    private void InitThemePicker()
+    {
+        var names = ThemeChoices.Select(t => t.ToName()).ToList();
+        _suppressThemeSave = true;
+        seg_theme.ItemsSource  = names;
+        seg_theme.SelectedItem = AppThemeNames.Parse(_userSettings.Theme).ToName();
+        _suppressThemeSave = false;
+    }
+
+    private void seg_theme_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressThemeSave) return;
+        if (seg_theme.SelectedItem is not string name) return;
+        var theme = AppThemeNames.Parse(name);
+        ApplyTheme(theme);
+        if (_userSettings.Theme == theme.ToName()) return;
+        _userSettings.Theme = theme.ToName();
+        _userSettings.Save();
+    }
+
+    /// <summary>Sets the app-wide theme. Charts re-theme through the
+    /// existing ActualThemeVariantChanged handler.</summary>
+    private static void ApplyTheme(AppTheme theme)
+    {
+        if (Application.Current is not { } app) return;
+        app.RequestedThemeVariant = theme switch
+        {
+            AppTheme.Light => Avalonia.Styling.ThemeVariant.Light,
+            AppTheme.Dark  => Avalonia.Styling.ThemeVariant.Dark,
+            _              => Avalonia.Styling.ThemeVariant.Default,
+        };
     }
 
     private void comboBox_comport_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -1117,8 +1180,7 @@ public partial class MainWindow : Window
         _lagWindow.Closed += (_, _) => _lagWindow = null;
         _lagWindow.Show(this);   // non-modal so pen/scale input keeps flowing
     }
-
-    // ── Accumulator options (iaf / max ribbon) ────────────────────────────────
+    // ── Accumulator options (settings page) ─────────────────────────────────
 
     private void InitializeAccumulatorOptions()
     {
@@ -1350,12 +1412,161 @@ public partial class MainWindow : Window
         _monitorScaleMarks.RemoveAll(m => m.T < cutoff);
     }
 
+    // ── Capture status: Start/Stop button icons + REC indicator ───────────────────
+
+    private static readonly IBrush RecordRedBrush = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xE5, 0x39, 0x35));
+
+    /// <summary>
+    /// Syncs every capture-status visual with _stabilityEnabled /
+    /// _accumulatorEnabled: each Start/Stop button shows a red ● "Start" when
+    /// idle or a ■ "Stop" while running, and the live-pressure bar's big dot is
+    /// red + pulsing "REC" while any capture runs, hollow grey "IDLE" otherwise.
+    /// Called from the two flags' setters, so every start/stop path updates it.
+    /// </summary>
+    private void UpdateCaptureIndicators()
+    {
+        if (btn_stability_enable is null) return;   // pre-InitializeComponent
+        SetCaptureButtonState(btn_stability_enable,   _stabilityEnabled);
+        SetCaptureButtonState(btn_accumulator_enable, _accumulatorEnabled);
+
+        bool any = _stabilityEnabled || _accumulatorEnabled;
+        capture_status_dot.Classes.Set("on", any);
+        capture_status_text.Text = any ? "REC" : "IDLE";
+        if (any) capture_status_text.Foreground = RecordRedBrush;
+        else     capture_status_text.ClearValue(TextBlock.ForegroundProperty);  // back to the style's grey
+        capture_status.SetValue(ToolTip.TipProperty, any
+            ? "Capturing" + (_accumulatorEnabled ? " (accumulator)" : "") + (_stabilityEnabled ? " (auto-capture)" : "")
+            : "Not capturing. Press Space or Start to begin.");
+    }
+
+    private static void SetCaptureButtonState(Button button, bool running)
+    {
+        Control icon = running
+            ? new Avalonia.Controls.Shapes.Rectangle { Width = 9, Height = 9 }
+            : new Avalonia.Controls.Shapes.Ellipse   { Width = 10, Height = 10, Fill = RecordRedBrush };
+        if (running)   // stop square follows the button's text colour (theme-aware)
+            icon.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, button.GetObservable(ForegroundProperty));
+
+        var label = new TextBlock { Text = running ? "Stop" : "Start", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        icon.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        button.Content = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 6,
+            Children = { icon, label },
+        };
+    }
+
+    // ── Capture hotkeys ───────────────────────────────────────────────────────────
+    // On the capture pages (iaf / max / response / time series):
+    //   Space              → the CAPTURE group's Start/Stop button
+    //   Delete / Backspace → that page's Clear button (accumulator Clear on
+    //                        iaf / max; captures "Clear All" on response / time series)
+    // Ignored while typing in a text field or using an open drop-down/menu, and
+    // on pages with no capture flow.
+
+    /// <summary>
+    /// Shown read-only on the Settings page (InitHotkeyList). Keep in step with
+    /// OnWindowKeyDown / ActiveCaptureButtons just below.
+    /// </summary>
+    private static readonly (string Keys, string Action)[] CaptureHotkeys =
+    [
+        ("Space",              "Start / stop capture (iaf, max, response, time series)"),
+        ("Delete / Backspace", "Clear: accumulator buckets on iaf / max; all captures on response / time series"),
+    ];
+
+    /// <summary>Fills the Settings page's keyboard-shortcut table from CaptureHotkeys.</summary>
+    private void InitHotkeyList()
+    {
+        for (int r = 0; r < CaptureHotkeys.Length; r++)
+        {
+            var (keys, action) = CaptureHotkeys[r];
+            grid_hotkeys.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+
+            var key = new TextBlock
+            {
+                Text = keys, FontSize = 15, FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                Margin = new Thickness(0, 0, 24, 8),
+            };
+            var desc = new TextBlock
+            {
+                Text = action, FontSize = 15, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8),
+            };
+            desc.Bind(TextBlock.ForegroundProperty, desc.GetResourceObservable("SecondaryTextBrush"));
+            Grid.SetRow(key, r);  Grid.SetColumn(key, 0);
+            Grid.SetRow(desc, r); Grid.SetColumn(desc, 1);
+            grid_hotkeys.Children.Add(key);
+            grid_hotkeys.Children.Add(desc);
+        }
+    }
+
+    /// <summary>The hotkey whose KeyDown we consumed, until its KeyUp — so
+    /// auto-repeat doesn't fire it again and the KeyUp is swallowed too.</summary>
+    private Key? _hotkeyHeld;
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key is not (Key.Space or Key.Delete or Key.Back)) return;
+        if (IsKeyboardEntryFocused()) return;
+        if (ActiveCaptureButtons() is not { } page) return;
+        var (button, click) = e.Key == Key.Space ? page.Toggle : page.Clear;
+
+        // Consume it so the focused control (button, checkbox, list…) doesn't
+        // also act on the key.
+        e.Handled = true;
+        if (_hotkeyHeld == e.Key) return;   // auto-repeat while held
+        _hotkeyHeld = e.Key;
+
+        if (button.IsEffectivelyEnabled) click(button, new RoutedEventArgs());
+    }
+
+    private void OnWindowKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (_hotkeyHeld != e.Key) return;
+        _hotkeyHeld = null;
+        // Avalonia buttons can click on Space KeyUp; swallow it so a focused
+        // button doesn't fire after the hotkey.
+        e.Handled = true;
+    }
+
+    /// <summary>The visible page's capture Start/Stop and Clear buttons with
+    /// their click handlers, or null when the current page has no capture flow.</summary>
+    private ((Button, Action<object?, RoutedEventArgs>) Toggle,
+             (Button, Action<object?, RoutedEventArgs>) Clear)? ActiveCaptureButtons()
+    {
+        if (page_analysis is null || !page_analysis.IsVisible) return null;
+        var i = pivot_nav.SelectedIndex;
+        if (i < 0 || i >= PivotModes.Length) return null;
+        return PivotModes[i].Mode == "Accumulator"
+            ? ((btn_accumulator_enable, btn_accumulator_enable_Click), (btn_accumulator_clear, btn_accumulator_clear_Click))
+            : ((btn_stability_enable,   btn_stability_enable_Click),   (btn_stability_clear,   btn_stability_clear_Click));
+    }
+
+    /// <summary>True when the keyboard focus is somewhere Space means something
+    /// else: a text field (incl. inside NumericUpDown / AutoCompleteBox), an
+    /// open ComboBox, or a menu.</summary>
+    private bool IsKeyboardEntryFocused()
+    {
+        if (FocusManager?.GetFocusedElement() is not Visual focused) return false;
+        foreach (var v in focused.GetSelfAndVisualAncestors())
+        {
+            switch (v)
+            {
+                case TextBox or NumericUpDown or AutoCompleteBox or MenuItem:
+                case ComboBox { IsDropDownOpen: true }:
+                    return true;
+            }
+        }
+        return false;
+    }
+
     // ── Stability controls ────────────────────────────────────────────────────────
 
     private void btn_stability_enable_Click(object? sender, RoutedEventArgs e)
     {
         _stabilityEnabled = !_stabilityEnabled;
-        btn_stability_enable.Content = _stabilityEnabled ? "Stop" : "Start";
 
         // Convenience: starting capture also starts the scale (if a COM port is
         // selected and the scale isn't already reading). Stopping capture
@@ -1964,7 +2175,6 @@ public partial class MainWindow : Window
     private void btn_accumulator_enable_Click(object? sender, RoutedEventArgs e)
     {
         _accumulatorEnabled = !_accumulatorEnabled;
-        btn_accumulator_enable.Content = _accumulatorEnabled ? "Stop" : "Start";
         _penLagQueue.Clear();
 
         // Starting accumulation also starts the scale (if a port is selected).
@@ -2096,7 +2306,6 @@ public partial class MainWindow : Window
 
             // Stop any running accumulation so it doesn't overwrite the loaded data.
             _accumulatorEnabled = false;
-            btn_accumulator_enable.Content = "Start";
             _penLagQueue.Clear();
             if (snap.Metadata is { } m) SetMetadata(m);
 

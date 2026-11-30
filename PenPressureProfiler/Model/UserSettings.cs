@@ -22,6 +22,12 @@ public sealed class UserSettings
     [JsonPropertyName("lastComPort")]
     public string? LastComPort { get; set; }
 
+    /// <summary>Colour theme: "system" (follow Windows), "light" or "dark".
+    /// Kept as a string so an unknown value can't break loading the rest of
+    /// the file; read it through <see cref="AppThemeNames.Parse"/>.</summary>
+    [JsonPropertyName("theme")]
+    public string? Theme { get; set; }
+
     public static UserSettings Load(string? path = null)
     {
         try

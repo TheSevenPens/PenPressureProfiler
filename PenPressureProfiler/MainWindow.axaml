@@ -139,6 +139,7 @@
             </TabStripItem>
             <TabStripItem Content="tablet"/>
             <TabStripItem Content="about"/>
+            <TabStripItem Content="settings"/>
         </TabStrip>
 
         <Panel>
@@ -162,6 +163,36 @@
                     <StackPanel>
                         <TextBlock Classes="zune-label" Text="scale physical" Margin="0"/>
                         <TextBlock x:Name="big_phys_pressure" Classes="zune-readout" Text="--"/>
+                    </StackPanel>
+                    <!-- Capture status: big red pulsing dot + "REC" while any capture
+                         (accumulator or auto-capture) runs; hollow grey "IDLE" otherwise.
+                         Driven by UpdateCaptureIndicators in code-behind. -->
+                    <StackPanel x:Name="capture_status" VerticalAlignment="Bottom" Margin="0,0,0,8">
+                        <StackPanel.Styles>
+                            <Style Selector="Ellipse#capture_status_dot">
+                                <Setter Property="Fill" Value="Transparent"/>
+                                <Setter Property="Stroke" Value="{DynamicResource TertiaryTextBrush}"/>
+                                <Setter Property="StrokeThickness" Value="2"/>
+                            </Style>
+                            <Style Selector="Ellipse#capture_status_dot.on">
+                                <Setter Property="Fill" Value="#E53935"/>
+                                <Setter Property="Stroke" Value="#E53935"/>
+                                <Style.Animations>
+                                    <Animation Duration="0:0:0.9" IterationCount="Infinite"
+                                               PlaybackDirection="Alternate">
+                                        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                                        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.35"/></KeyFrame>
+                                    </Animation>
+                                </Style.Animations>
+                            </Style>
+                        </StackPanel.Styles>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Ellipse x:Name="capture_status_dot" Width="26" Height="26"
+                                     VerticalAlignment="Center"/>
+                            <TextBlock x:Name="capture_status_text" Classes="zune-label"
+                                       Text="IDLE" FontSize="22" FontWeight="SemiBold"
+                                       Margin="0" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
 
@@ -195,7 +226,8 @@
                                     <Button x:Name="btn_stability_enable"
                                             Content="Start" MinHeight="26"
                                             VerticalAlignment="Center"
-                                            Click="btn_stability_enable_Click"/>
+                                            Click="btn_stability_enable_Click"
+                                            ToolTip.Tip="Start/stop auto-capture (Space)"/>
                                     <CheckBox x:Name="chk_live_follow"
                                               Content="Follow live"
                                               MinHeight="26"
@@ -217,10 +249,12 @@
                                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <Button x:Name="btn_accumulator_enable"
                                                 Content="Start" MinHeight="26"
-                                                Click="btn_accumulator_enable_Click"/>
-                                        <Button Content="Clear" MinHeight="26"
+                                                Click="btn_accumulator_enable_Click"
+                                                ToolTip.Tip="Start/stop accumulating (Space)"/>
+                                        <Button x:Name="btn_accumulator_clear"
+                                                Content="Clear" MinHeight="26"
                                                 Click="btn_accumulator_clear_Click"
-                                                ToolTip.Tip="Reset all accumulator buckets."/>
+                                                ToolTip.Tip="Reset all accumulator buckets. (Del / Backspace)"/>
                                         <!-- FontSize set locally: the ribbon's "Button" style
                                              doesn't match DropDownButton. -->
                                         <DropDownButton Content="Export" FontSize="11" MinHeight="26">
@@ -358,22 +392,6 @@
 
 
                     </StackPanel>
-
-                    <!-- SETTINGS (iaf / max), pinned to the ribbon's far right:
-                         accumulator options (formerly Tools ▸ Options). Short labels;
-                         the full explanation is in each tooltip. -->
-                    <controls:RibbonGroup Grid.Column="1" x:Name="group_accumulator_options"
-                                          Header="SETTINGS" ShowSeparator="False" IsVisible="False">
-                        <StackPanel Spacing="6" VerticalAlignment="Center">
-                            <CheckBox x:Name="chk_accum_lag_comp"
-                                      Content="Lag comp"
-                                      IsCheckedChanged="chk_accum_lag_comp_Changed"/>
-                            <CheckBox x:Name="chk_accum_require_proximity"
-                                      Content="Pen in proximity only"
-                                      IsCheckedChanged="chk_accum_require_proximity_Changed"
-                                      ToolTip.Tip="Only record scale samples while the pen is in proximity. With the pen lifted away the scale still reports the tablet's resting weight; this drops those samples. Off (default) records regardless of proximity."/>
-                        </StackPanel>
-                    </controls:RibbonGroup>
                   </Grid>
                 </Border>
 
@@ -449,7 +467,9 @@
                                                     Click="btn_stability_edit_Click"
                                                     Margin="0,0,6,6"
                                                     ToolTip.Tip="Open editor to delete individual captures"/>
-                                            <Button Content="Clear All" Click="btn_stability_clear_Click" Margin="0,0,6,6"/>
+                                            <Button x:Name="btn_stability_clear"
+                                                    Content="Clear All" Click="btn_stability_clear_Click" Margin="0,0,6,6"
+                                                    ToolTip.Tip="Delete all recorded captures and raw dots. (Del / Backspace)"/>
                                             <Button Content="Clear Dots" Click="btn_stability_clear_raw_Click" Margin="0,0,6,6"
                                                     ToolTip.Tip="Clear the temporary grey raw dots from the chart. Recorded captures are kept."/>
                                             <Button Content="Save…"     Click="btn_stability_save_Click"  Margin="0,0,6,6"/>
@@ -575,15 +595,13 @@
                                       ItemTemplate="{StaticResource ComboTextTemplate}"/>
                             <Button x:Name="btn_scale_record" MinWidth="80"
                                     Content="Start" Click="btn_scale_record_Click"/>
-                            <!-- Hidden: the current scale doesn't respond to the
-                                 "T\r\n" tare command. Wiring is kept (SendTare) for
-                                 when we revisit this. -->
-                            <Button x:Name="btn_scale_tare"
-                                    Content="Tare" Click="btn_scale_tare_Click"
-                                    IsVisible="False"
-                                    ToolTip.Tip="Zero (tare) the scale."/>
                         </StackPanel>
                     </controls:StatusDotRow>
+
+                    <!-- Tested hardware note: the scale is read-only (it accepts no serial commands). -->
+                    <TextBlock Classes="zune-label" Margin="0,10,0,0"
+                               TextWrapping="Wrap" MaxWidth="480" HorizontalAlignment="Left"
+                               Text="Tested with the U.S. Solid USS-DBS86-5 balance (9600 baud). The app reads weights from it, but this scale doesn't accept commands over serial — tare and zero must be done with the scale's own buttons."/>
 
                     <TextBlock Classes="zune-section" Text="logging"/>
                     <TextBlock Classes="zune-label" Text="csv log of pen and scale readings"/>
@@ -663,6 +681,46 @@
                                 Click="btn_about_readme_Click"
                                 Content="README / documentation"/>
                     </StackPanel>
+
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ── SETTINGS: app preferences (saved to settings.json) ── -->
+            <ScrollViewer x:Name="page_settings" IsVisible="False">
+                <StackPanel Classes="zune-page">
+
+                    <TextBlock Classes="zune-section" Text="accumulator"/>
+                    <StackPanel Spacing="6">
+                        <CheckBox x:Name="chk_accum_lag_comp"
+                                  Content="Lag comp"
+                                  IsCheckedChanged="chk_accum_lag_comp_Changed"/>
+                        <CheckBox x:Name="chk_accum_require_proximity"
+                                  Content="Pen in proximity only"
+                                  IsCheckedChanged="chk_accum_require_proximity_Changed"
+                                  ToolTip.Tip="Only record scale samples while the pen is in proximity. With the pen lifted away the scale still reports the tablet's resting weight; this drops those samples. Off (default) records regardless of proximity."/>
+                    </StackPanel>
+
+                    <TextBlock Classes="zune-section" Text="appearance"/>
+                    <TextBlock Classes="zune-label" Text="theme"/>
+                    <ListBox x:Name="seg_theme" Classes="segmented"
+                             SelectionMode="AlwaysSelected"
+                             SelectionChanged="seg_theme_Changed"
+                             ToolTip.Tip="System follows the Windows light/dark setting.">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{Binding}" FontSize="15"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!-- Read-only list, filled from CaptureHotkeys in code-behind
+                         (next to the key handler) so it can't drift from it. -->
+                    <TextBlock Classes="zune-section" Text="keyboard shortcuts"/>
+                    <Grid x:Name="grid_hotkeys" ColumnDefinitions="Auto,*"
+                          HorizontalAlignment="Left" MaxWidth="640"/>
+                    <TextBlock Classes="zune-label" Margin="0,8,0,0"
+                               TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
+                               Text="Shortcuts work only on the iaf, max, response and time series pages, and are ignored while typing in a text field or using an open drop-down or menu."/>
 
                 </StackPanel>
             </ScrollViewer>
