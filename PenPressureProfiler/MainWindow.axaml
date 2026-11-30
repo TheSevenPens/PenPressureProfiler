@@ -560,17 +560,10 @@
                                       ItemTemplate="{StaticResource ComboTextTemplate}"/>
                             <Button x:Name="btn_scale_record" MinWidth="80"
                                     Content="Start" Click="btn_scale_record_Click"/>
-                            <!-- Hidden: the current scale doesn't respond to the
-                                 "T\r\n" tare command. Wiring is kept (SendTare) for
-                                 when we revisit this. -->
-                            <Button x:Name="btn_scale_tare"
-                                    Content="Tare" Click="btn_scale_tare_Click"
-                                    IsVisible="False"
-                                    ToolTip.Tip="Zero (tare) the scale."/>
                         </StackPanel>
                     </controls:StatusDotRow>
 
-                    <!-- Tested hardware note (the probe found no serial command the scale accepts). -->
+                    <!-- Tested hardware note: the scale is read-only (it accepts no serial commands). -->
                     <TextBlock Classes="zune-label" Margin="0,10,0,0"
                                TextWrapping="Wrap" MaxWidth="480" HorizontalAlignment="Left"
                                Text="Tested with the U.S. Solid USS-DBS86-5 balance (9600 baud). The app reads weights from it, but this scale doesn't accept commands over serial — tare and zero must be done with the scale's own buttons."/>
@@ -594,13 +587,6 @@
                     <Button Content="Measure Scale Lag…"
                             Click="btn_measure_scale_lag_Click"
                             ToolTip.Tip="Open the scale lag measurement tool."/>
-
-                    <!-- TEMPORARY diagnostic: hunt for an undocumented tare command. -->
-                    <TextBlock Classes="zune-section" Text="diagnostics"/>
-                    <TextBlock Classes="zune-label" Text="temporary: try commands to find a tare/zero the scale accepts"/>
-                    <Button Content="Scale Command Probe…"
-                            Click="btn_scale_probe_Click"
-                            ToolTip.Tip="Open the temporary Scale Command Probe (sends candidate tare/zero/print commands)."/>
 
                 </StackPanel>
             </ScrollViewer>

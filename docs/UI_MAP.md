@@ -78,7 +78,6 @@ heading wrapper) — it holds two overlapping `DockPanel`s, one per mode, each a
 | `comboBox_comport` | ComboBox | Available `SerialPort.GetPortNames()` (Scale row) |
 | `btn_scale_record` | Button | Toggle scale read (Scale row); label "Start" / "Stop" |
 | *(tested-scale note)* | TextBlock | Under the Scale row: "Tested with the U.S. Solid USS-DBS86-5 balance (9600 baud)…" — reads weights only; the scale accepts no serial commands, so tare/zero is done on the scale itself. |
-| `btn_scale_tare` | Button | Tare/zero the scale (Scale row). **`IsVisible=False`** — hidden; the current scale ignores the `T\r\n` command, wiring kept for later |
 | `row_logging` | StatusDotRow | DEVICES → Logging row; dot green when CSV logging active |
 | `btn_log_toggle` | Button | Toggle CSV logging (Logging row); label "Start Logging" / "Stop Logging" |
 | *(folder button, no x:Name)* | Button (📁) | `btn_open_log_folder_Click` — opens `Documents\PenPressureProfiler\Logs\` (Logging row) |
@@ -207,12 +206,3 @@ Modal **Tools ▸ Options** dialog (`btn_options_Click` → `ShowDialog<AppOptio
 ```
 
 Edits a copy of [`AppOptions`](../PenPressureProfiler/Model/AppOptions.cs); **Done** returns it (MainWindow applies via `SetScaleLagComp` and `_accumRequireProximity`), **Cancel** / `Esc` return null. `chk_scale_lag` is the Accumulator scale-lag toggle (label's "… ms" filled from `ScaleSessionManager.ResponseLagMs`, on by default); `chk_require_proximity` gates Accumulator recording on pen proximity (`AppOptions.AccumulatorRequirePenProximity`, **off** by default = record regardless). This dialog is the home for future app options.
-
-## ScaleProbeWindow
-
-**Temporary diagnostic.** Non-modal; opened from the Scale page's **diagnostics ▸ Scale Command Probe…** button (`btn_scale_probe_Click`). Used to hunt for an undocumented tare/zero command on the scale.
-
-- Header: instructions, `txt_hint` ("Start the scale first", shown while `ScaleSessionManager.IsPortOpen` is false; a 300 ms timer polls it), live reading `txt_reading` (fed by `MainWindow.OnScaleReading` → `FeedReading`), and `chk_dtr` / `chk_rts` (→ `SetDtr` / `SetRts`, re-applied when the port reopens).
-- Left: `panel_candidates`, one row per candidate byte sequence (readable form + hex + **Send** → `ScaleSessionManager.SendRaw`).
-- Right: `txt_received` (every raw line, via `ScaleSessionManager.RawLineReceived`, newest first) and `txt_sent` (timestamped send log).
-- Footer: `txt_custom` + `btn_custom_send`; supports `\r \n \t \ \xNN` escapes.

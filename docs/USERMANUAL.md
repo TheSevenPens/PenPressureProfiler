@@ -404,25 +404,6 @@ default is **245 ms**.
 
 ---
 
-## Scale Command Probe (temporary diagnostic)
-
-Open with **Scale page ▸ diagnostics ▸ Scale Command Probe…**. This is a
-temporary tool for finding out whether the scale accepts any tare/zero command
-over serial (the manufacturer documents none). Start the scale first; until then
-the Send buttons are disabled.
-
-- Put a weight on the scale, then **Send** each candidate command (T, Z, TARE,
-  ESC T, … with various CR/LF terminators) and watch the live reading. A drop to
-  ~0 means the command tared the scale.
-- **Raw lines received** shows every line from the scale, so any reply is
-  visible. **P / PRT / SI / S** are print/send requests: if the scale is in its
-  press-PRT output mode, a reply to one of them proves its input line works.
-- **DTR** / **RTS** toggle those lines on the open port.
-- **Custom bytes** sends free text with `\r`, `\n`, `\t`, `\\` and `\xNN` escapes.
-- **Sent** logs everything sent, with timestamps.
-
----
-
 ## Log Files
 
 In `Documents\PenPressureProfiler\Logs\`.

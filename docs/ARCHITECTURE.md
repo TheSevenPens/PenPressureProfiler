@@ -68,7 +68,7 @@ PenPressureProfiler/
 │
 ├── Sessions/                     # namespace .Sessions — hardware + logging
 │   ├── PenSessionManager.cs          # WinPenKit session + 60fps poll loop
-│   ├── ScaleSessionManager.cs        # owns the SerialPort; read loop + SendTare()
+│   ├── ScaleSessionManager.cs        # owns the SerialPort; read loop
 │   └── SessionLogger.cs              # two timestamped CSV files
 │
 └── Model/                        # namespace .Model — UI-free data + parsing
@@ -179,9 +179,9 @@ The Fluent **accent colour** is pinned in `App.axaml` (`SystemAccentColor` + its
 `ScaleSessionManager` **owns the open `SerialPort`** for the session: it opens
 the port, reads serial lines via `Task.Run` on the threadpool, parses with
 `ScaleLineParser`, and marshals each parsed `ScaleRecord` onto the UI thread via
-`Dispatcher.UIThread.Post`. It also exposes `SendTare()`, which writes the bytes
-`"T\r\n"` to the open port (safe to call from the UI thread while the read loop
-runs — serial reads and writes are independent). Errors are surfaced through a
+`Dispatcher.UIThread.Post`. It only reads: the tested scale (U.S. Solid
+USS-DBS86-5) accepts no serial commands, so nothing is written to the port.
+Errors are surfaced through a
 `Func<string, string, Task>` injected at construction.
 
 ### Curve (stability) logic
