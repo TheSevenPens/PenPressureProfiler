@@ -196,7 +196,8 @@
                                     <Button x:Name="btn_stability_enable"
                                             Content="Start" MinHeight="26"
                                             VerticalAlignment="Center"
-                                            Click="btn_stability_enable_Click"/>
+                                            Click="btn_stability_enable_Click"
+                                            ToolTip.Tip="Start/stop auto-capture (Space)"/>
                                     <CheckBox x:Name="chk_live_follow"
                                               Content="Follow live"
                                               MinHeight="26"
@@ -218,7 +219,8 @@
                                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <Button x:Name="btn_accumulator_enable"
                                                 Content="Start" MinHeight="26"
-                                                Click="btn_accumulator_enable_Click"/>
+                                                Click="btn_accumulator_enable_Click"
+                                                ToolTip.Tip="Start/stop accumulating (Space)"/>
                                         <Button Content="Clear" MinHeight="26"
                                                 Click="btn_accumulator_clear_Click"
                                                 ToolTip.Tip="Reset all accumulator buckets."/>

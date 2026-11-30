@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ScottPlot;
 using System.Diagnostics;
 using System.Globalization;
@@ -227,9 +228,15 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent,     OnDrop);
 
+        // Space toggles capture Start/Stop on the capture pages. Tunnel so it
+        // runs before the focused control (e.g. a focused button would
+        // otherwise also "click" on Space).
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent,   OnWindowKeyUp,   RoutingStrategies.Tunnel);
+
         // PenInputSurface overlays the charts — forward wheel as zoom and
-        // right-click to reset view. (Pointer-moved handling for space-pan
-        // was removed when the keyboard hotkeys were dropped.)
+        // right-click to reset view. (Space-held pan was removed; Space now
+        // toggles capture — see OnWindowKeyDown.)
         PenInputSurface.PointerWheelChanged += OnChartAreaWheel;
         PenInputSurface.PointerPressed      += OnChartAreaPointerPressed;
 
@@ -1390,6 +1397,69 @@ public partial class MainWindow : Window
         double cutoff = tNow - MonitorWindowSeconds;
         _monitorPenMarks.RemoveAll(m => m.T < cutoff);
         _monitorScaleMarks.RemoveAll(m => m.T < cutoff);
+    }
+
+    // ── Space hotkey: toggle capture ──────────────────────────────────────────────
+    // On the capture pages (iaf / max / response / time series) Space acts like
+    // the CAPTURE group's Start/Stop button. Ignored while typing in a text
+    // field or using an open drop-down/menu, and on pages with no capture.
+
+    /// <summary>True between a Space KeyDown we consumed and its KeyUp, so
+    /// auto-repeat doesn't re-toggle and the KeyUp can be swallowed too.</summary>
+    private bool _spaceToggleHeld;
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None) return;
+        if (IsKeyboardEntryFocused()) return;
+        if (ActiveCaptureToggle() is not { } toggle) return;
+
+        // Consume it so the focused control (button, checkbox, list…) doesn't
+        // also act on Space.
+        e.Handled = true;
+        if (_spaceToggleHeld) return;   // auto-repeat while held
+        _spaceToggleHeld = true;
+
+        if (toggle.Button.IsEffectivelyEnabled) toggle.Click(toggle.Button, new RoutedEventArgs());
+    }
+
+    private void OnWindowKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || !_spaceToggleHeld) return;
+        _spaceToggleHeld = false;
+        // Avalonia buttons can click on Space KeyUp; swallow it so a focused
+        // button doesn't fire after the toggle.
+        e.Handled = true;
+    }
+
+    /// <summary>The visible page's capture Start/Stop button and its click
+    /// handler, or null when the current page has no capture flow.</summary>
+    private (Button Button, Action<object?, RoutedEventArgs> Click)? ActiveCaptureToggle()
+    {
+        if (page_analysis is null || !page_analysis.IsVisible) return null;
+        var i = pivot_nav.SelectedIndex;
+        if (i < 0 || i >= PivotModes.Length) return null;
+        return PivotModes[i].Mode == "Accumulator"
+            ? (btn_accumulator_enable, btn_accumulator_enable_Click)
+            : (btn_stability_enable,   btn_stability_enable_Click);
+    }
+
+    /// <summary>True when the keyboard focus is somewhere Space means something
+    /// else: a text field (incl. inside NumericUpDown / AutoCompleteBox), an
+    /// open ComboBox, or a menu.</summary>
+    private bool IsKeyboardEntryFocused()
+    {
+        if (FocusManager?.GetFocusedElement() is not Visual focused) return false;
+        foreach (var v in focused.GetSelfAndVisualAncestors())
+        {
+            switch (v)
+            {
+                case TextBox or NumericUpDown or AutoCompleteBox or MenuItem:
+                case ComboBox { IsDropDownOpen: true }:
+                    return true;
+            }
+        }
+        return false;
     }
 
     // ── Stability controls ────────────────────────────────────────────────────────
