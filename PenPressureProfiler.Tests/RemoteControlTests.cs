@@ -142,6 +142,32 @@ internal sealed class FakeSurface : ICaptureSurface
         return true;
     }
 
+    // Accumulator settings per page; adjustments act on the visible page.
+    public readonly Dictionary<string, AccumulatorConfig> Accum = new()
+    {
+        ["iaf"] = new(0, 10, 0.5),
+        ["max"] = new(0, 500, 25),
+    };
+    public readonly List<(AccumulatorSetting, int, string)> Adjustments = [];
+    public string? AdjustError;
+
+    public AccumulatorConfig? GetAccumulatorConfig(string target) => Accum.GetValueOrDefault(target);
+
+    public string? AdjustAccumulator(AccumulatorSetting setting, int direction)
+    {
+        Adjustments.Add((setting, direction, Page));
+        if (AdjustError is not null) return AdjustError;
+        var c = Accum[Page];
+        Accum[Page] = setting switch
+        {
+            AccumulatorSetting.RangeMin => c with { Min = c.Min + direction },
+            AccumulatorSetting.RangeMax => c with { Max = c.Max + direction },
+            _ => c with { Bucket = c.Bucket * (direction > 0 ? 2 : 0.5) },
+        };
+        Raise();
+        return null;
+    }
+
     public event EventHandler? StateChanged;
     public void Raise() => StateChanged?.Invoke(this, EventArgs.Empty);
 }
@@ -259,6 +285,56 @@ public class CaptureControlHandlerTests
         var page = (string?)Handler().BuildState()["page"];
         Assert.Equal("scale", page);
         Assert.DoesNotContain(page, CaptureTargets.All);
+    }
+
+    [Theory]
+    [InlineData(CaptureActions.RangeMinUp,   AccumulatorSetting.RangeMin,   +1)]
+    [InlineData(CaptureActions.RangeMinDown, AccumulatorSetting.RangeMin,   -1)]
+    [InlineData(CaptureActions.RangeMaxUp,   AccumulatorSetting.RangeMax,   +1)]
+    [InlineData(CaptureActions.RangeMaxDown, AccumulatorSetting.RangeMax,   -1)]
+    [InlineData(CaptureActions.BucketUp,     AccumulatorSetting.BucketSize, +1)]
+    [InlineData(CaptureActions.BucketDown,   AccumulatorSetting.BucketSize, -1)]
+    public void Accumulator_adjust_navigates_then_adjusts_that_page(string action, AccumulatorSetting setting, int dir)
+    {
+        _s.Page = "response";
+        Assert.True(Run(action, "max").Ok);
+        Assert.Equal([(setting, dir, "max")], _s.Adjustments);
+    }
+
+    [Theory]
+    [InlineData("response")]
+    [InlineData("timeseries")]
+    public void Accumulator_adjust_is_only_for_iaf_and_max(string target)
+    {
+        var r = Run(CaptureActions.BucketUp, target);
+        Assert.False(r.Ok);
+        Assert.Contains("only to the iaf and max", r.Error);
+        Assert.Equal(0, _s.Navigations);
+        Assert.Empty(_s.Adjustments);
+    }
+
+    [Fact]
+    public void Accumulator_adjust_reports_limits()
+    {
+        _s.AdjustError = "Range min can't go lower.";
+        var r = Run(CaptureActions.RangeMinDown, "iaf");
+        Assert.False(r.Ok);
+        Assert.Equal("Range min can't go lower.", r.Error);
+    }
+
+    [Fact]
+    public void State_has_accumulator_settings_per_page_and_updates_on_adjust()
+    {
+        var h = Handler();
+        JsonObject? seen = null;
+        h.StateChanged += (_, s) => seen = s;
+        h.Execute(new ControlCommand(null, CaptureActions.RangeMaxUp, "iaf"));
+
+        var acc = seen!["accumulator"]!;
+        Assert.Equal(11.0, (double)acc["iaf"]!["max"]!);
+        Assert.Equal(0.5, (double)acc["iaf"]!["bucket"]!);
+        Assert.Equal(500.0, (double)acc["max"]!["max"]!);
+        Assert.Null(acc["response"]);
     }
 
     [Fact]

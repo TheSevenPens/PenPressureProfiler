@@ -2,7 +2,7 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "com.thesevenpens.penpressureprofiler",
   "Name": "PenPressureProfiler",
-  "Version": "1.1.0.0",
+  "Version": "1.2.0.0",
   "Author": "TheSevenPens",
   "Description": "Start/stop capture and clear on PenPressureProfiler's iaf, max, response and time series pages.",
   "URL": "https://github.com/TheSevenPens/PenPressureProfiler",
@@ -40,6 +40,18 @@
       "States": [
         { "Image": "imgs/key-page",        "TitleAlignment": "bottom", "FontSize": 12 },
         { "Image": "imgs/key-page-active", "TitleAlignment": "bottom", "FontSize": 12 }
+      ]
+    },
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.adjust",
+      "Name": "Adjust",
+      "Tooltip": "Step the accumulator range min / max or bucket size up or down on IAF or Max. Range changes clear that page's buckets.",
+      "Icon": "imgs/action-adjust",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-adjust-up", "TitleAlignment": "bottom", "FontSize": 11 }
       ]
     },
     {

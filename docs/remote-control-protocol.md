@@ -44,14 +44,18 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 
 ```json
 {"type": "hello", "protocol": 1, "app": "PenPressureProfiler", "version": "1.27.0",
- "actions": ["capture.toggle", "capture.start", "capture.stop", "clear", "page.show"],
+ "actions": ["capture.toggle", "capture.start", "capture.stop", "clear", "page.show",
+             "range.min.increase", "range.min.decrease", "range.max.increase",
+             "range.max.decrease", "bucket.increase", "bucket.decrease"],
  "targets": ["iaf", "max", "response", "timeseries"]}
 
 {"type": "result", "id": "17", "ok": true}
 {"type": "result", "id": "19", "ok": false, "error": "Unknown target \"foo\". Expected one of: iaf, max, response, timeseries."}
 
 {"type": "state", "page": "iaf",
- "capturing": {"iaf": true, "max": false, "response": false, "timeseries": false}}
+ "capturing": {"iaf": true, "max": false, "response": false, "timeseries": false},
+ "accumulator": {"iaf": {"min": 0, "max": 10, "bucket": 0.5},
+                 "max": {"min": 0, "max": 500, "bucket": 25}}}
 ```
 
 - `hello` is sent once per WebSocket connection. `protocol` changes only for
@@ -70,6 +74,9 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 | `capture.stop`   | Stop capture (no-op if not capturing). |
 | `clear`          | The page's Clear: accumulator buckets on iaf / max, all captures on response / time series. |
 | `page.show`      | Just switch to the target page (shows the analysis area if another page such as settings is open). |
+| `range.min.increase` / `range.min.decrease` | iaf / max only. Move the accumulator range's lower bound one slider step (0.5 gf on iaf, 25 gf on max), clamped like the slider (it keeps a gap below max). **Clears that page's accumulated buckets** (all bucket sizes), exactly like dragging the slider. |
+| `range.max.increase` / `range.max.decrease` | Same for the upper bound. **Clears that page's buckets.** |
+| `bucket.increase` / `bucket.decrease` | iaf / max only. Select the next larger / smaller bucket size in the picker (iaf 0.1, 0.2, 0.25, 0.5, 1 gf; max 5, 10, 25, 50, 100, 200 gf). **Keeps the data**: every bucket size is accumulated at once. |
 
 Targets: `iaf`, `max`, `response`, `timeseries`. **Every command targets a
 page.** If that page isn't showing, the app switches to it first, then acts,
@@ -80,6 +87,11 @@ disabled button gives `ok: false`.
 `about`, `settings`. So `state.page` equals a target only while that capture
 page is really showing; a "page" key comparing the two never lights on the
 other pages.
+
+`state.accumulator` has each accumulator page's range and bucket size in gf
+(iaf and max each keep their own). A setting command at a limit (min can't
+reach max, the slider's scale ends, or there's no larger / smaller bucket size)
+returns `ok: false` with the reason, and nothing changes.
 
 ### How `capturing` maps to the app
 

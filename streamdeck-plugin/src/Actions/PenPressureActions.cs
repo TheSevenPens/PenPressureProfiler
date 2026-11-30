@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using StreamDeckPlugin.AppLink;
 using StreamDeckPlugin.StreamDeck;
@@ -17,6 +18,7 @@ public sealed class PenPressureActions
     public const string CaptureUuid = PluginUuid + ".capture";
     public const string ClearUuid   = PluginUuid + ".clear";
     public const string PageUuid    = PluginUuid + ".page";
+    public const string AdjustUuid  = PluginUuid + ".adjust";
     public const int    DefaultPort = 47820;
     private const string DefaultTarget = "iaf";
 
@@ -29,28 +31,42 @@ public sealed class PenPressureActions
         ["timeseries"] = ("Time\nSeries", "Time"),
     };
 
+    // Adjust key: setting → (state field, title label). Only iaf / max have them.
+    private static readonly Dictionary<string, (string Field, string Label)> Settings = new()
+    {
+        ["min"]    = ("min", "Min"),
+        ["max"]    = ("max", "Max"),
+        ["bucket"] = ("bucket", "Bucket"),
+    };
+    private static readonly string[] AdjustTargets = ["iaf", "max"];
+
     private sealed class Key(string action, string context)
     {
         public string Action { get; } = action;
         public string Context { get; } = context;
         public string Target { get; set; } = DefaultTarget;
+        // Adjust keys only.
+        public string Setting { get; set; } = "min";
+        public bool Up { get; set; } = true;
         /// <summary>What the key shows now, so unchanged state isn't re-sent.</summary>
-        public (bool Connected, bool On, string Target)? Shown { get; set; }
+        public (bool Connected, bool On, string Title, string Image)? Shown { get; set; }
     }
 
     private readonly StreamDeckConnection _sd;
     private readonly AppControlClient _app;
     private readonly ConcurrentDictionary<string, Key> _keys = new();
     private readonly SemaphoreSlim _renderLock = new(1, 1);
-    private readonly string? _captureOfflineImage, _clearOfflineImage, _pageOfflineImage;
+    private readonly Dictionary<string, string?> _images = new();
 
     public PenPressureActions(StreamDeckConnection sd, AppControlClient app, string pluginDir)
     {
         _sd = sd;
         _app = app;
-        _captureOfflineImage = SvgDataUri(Path.Combine(pluginDir, "imgs", "key-capture-offline.svg"));
-        _clearOfflineImage   = SvgDataUri(Path.Combine(pluginDir, "imgs", "key-clear-offline.svg"));
-        _pageOfflineImage    = SvgDataUri(Path.Combine(pluginDir, "imgs", "key-page-offline.svg"));
+        // Images set at runtime (offline looks, adjust direction); the rest come
+        // from the manifest.
+        foreach (var name in new[] { "key-capture-offline", "key-clear-offline", "key-page-offline",
+                                     "key-adjust-up", "key-adjust-down", "key-adjust-up-offline", "key-adjust-down-offline" })
+            _images[name] = SvgDataUri(Path.Combine(pluginDir, "imgs", name + ".svg"));
 
         _sd.EventReceived += OnEventAsync;
         _sd.Registered    += () => _sd.GetGlobalSettingsAsync();
@@ -65,8 +81,7 @@ public sealed class PenPressureActions
             case "willAppear" when e.Context is { } ctx && IsOurs(e.Action):
             {
                 var key = _keys.GetOrAdd(ctx, _ => new Key(e.Action!, ctx));
-                key.Target = ReadTarget(e.Settings, out bool wasSet);
-                if (!wasSet) await _sd.SetSettingsAsync(ctx, new JsonObject { ["target"] = key.Target });
+                if (!ReadSettings(key, e.Settings)) await _sd.SetSettingsAsync(ctx, ToSettings(key));
                 key.Shown = null;
                 await RenderAsync(key);
                 break;
@@ -76,7 +91,7 @@ public sealed class PenPressureActions
                 break;
 
             case "didReceiveSettings" when e.Context is { } ctx && _keys.TryGetValue(ctx, out var key):
-                key.Target = ReadTarget(e.Settings, out _);
+                ReadSettings(key, e.Settings);
                 await RenderAsync(key);
                 break;
 
@@ -104,7 +119,7 @@ public sealed class PenPressureActions
     private async Task OnKeyDownAsync(Key key, StreamDeckEvent e)
     {
         // keyDown carries the current settings too; trust them over our cache.
-        key.Target = ReadTarget(e.Settings, out _);
+        ReadSettings(key, e.Settings);
 
         if (!_app.IsConnected)
         {
@@ -116,6 +131,9 @@ public sealed class PenPressureActions
         {
             CaptureUuid => "capture.toggle",
             PageUuid    => "page.show",
+            AdjustUuid  => key.Setting == "bucket"
+                ? $"bucket.{(key.Up ? "increase" : "decrease")}"
+                : $"range.{key.Setting}.{(key.Up ? "increase" : "decrease")}",
             _           => "clear",
         };
         var result = await _app.SendCommandAsync(action, key.Target);
@@ -130,7 +148,7 @@ public sealed class PenPressureActions
         {
             await _sd.ShowOkAsync(key.Context);
         }
-        // Capture and page keys repaint when the app broadcasts its new state.
+        // Other keys repaint when the app broadcasts its new state.
     }
 
     private async Task RenderAllAsync()
@@ -144,39 +162,48 @@ public sealed class PenPressureActions
         try
         {
             bool connected = _app.IsConnected;
+            var state = _app.State;
+            var names = Targets.TryGetValue(key.Target, out var n) ? n : (Title: key.Target, Short: key.Target);
+
             // "On" = state 1: capture key → its page is capturing; page key → its
             // page is the one showing (state.page is another name, e.g. "scale",
             // when the analysis area isn't visible, so no page key lights then).
             bool on = connected && key.Action switch
             {
-                CaptureUuid => _app.State?["capturing"]?[key.Target] is JsonValue c && c.TryGetValue<bool>(out var b) && b,
-                PageUuid    => (_app.State?["page"] as JsonValue)?.ToString() == key.Target,
+                CaptureUuid => state?["capturing"]?[key.Target] is JsonValue c && c.TryGetValue<bool>(out var b) && b,
+                PageUuid    => (state?["page"] as JsonValue)?.ToString() == key.Target,
                 _           => false,
             };
-            var shown = (connected, on, key.Target);
-            if (key.Shown == shown) return;
-            key.Shown = shown;
 
-            var names = Targets.TryGetValue(key.Target, out var n) ? n : (Title: key.Target, Short: key.Target);
-            bool twoState = key.Action is CaptureUuid or PageUuid;
-
-            if (connected)
+            string title, image;   // image "" = manifest image
+            if (key.Action == AdjustUuid)
             {
-                await _sd.SetImageAsync(key.Context, null);   // back to the manifest images
-                if (twoState) await _sd.SetStateAsync(key.Context, on ? 1 : 0);
-                await _sd.SetTitleAsync(key.Context, names.Title);
+                var (field, label) = Settings[key.Setting];
+                string head = $"{names.Short} {label}";
+                string value = state?["accumulator"]?[key.Target]?[field] is JsonValue v && v.TryGetValue<double>(out var d)
+                    ? d.ToString("0.##", CultureInfo.InvariantCulture) + " gf" : "";
+                title = connected ? $"{head}\n{value}" : $"{head}\noffline";
+                image = $"key-adjust-{(key.Up ? "up" : "down")}{(connected ? "" : "-offline")}";
             }
             else
             {
-                if (twoState) await _sd.SetStateAsync(key.Context, 0);
-                await _sd.SetImageAsync(key.Context, key.Action switch
+                title = connected ? names.Title : names.Short + "\noffline";
+                image = connected ? "" : key.Action switch
                 {
-                    CaptureUuid => _captureOfflineImage,
-                    PageUuid    => _pageOfflineImage,
-                    _           => _clearOfflineImage,
-                });
-                await _sd.SetTitleAsync(key.Context, names.Short + "\noffline");
+                    CaptureUuid => "key-capture-offline",
+                    PageUuid    => "key-page-offline",
+                    _           => "key-clear-offline",
+                };
             }
+
+            var shown = (connected, on, title, image);
+            if (key.Shown == shown) return;
+            key.Shown = shown;
+
+            bool twoState = key.Action is CaptureUuid or PageUuid;
+            await _sd.SetImageAsync(key.Context, image == "" ? null : _images.GetValueOrDefault(image));
+            if (twoState) await _sd.SetStateAsync(key.Context, on ? 1 : 0);
+            await _sd.SetTitleAsync(key.Context, title);
         }
         finally { _renderLock.Release(); }
     }
@@ -191,14 +218,32 @@ public sealed class PenPressureActions
             ["version"]   = (string?)_app.Hello?["version"],
         });
 
-    private static bool IsOurs(string? action) => action is CaptureUuid or ClearUuid or PageUuid;
+    private static bool IsOurs(string? action) => action is CaptureUuid or ClearUuid or PageUuid or AdjustUuid;
 
-    private static string ReadTarget(JsonObject settings, out bool wasSet)
+    /// <summary>Reads a key's settings, falling back to defaults. Returns false
+    /// if any value was missing/invalid (so the defaults should be saved).</summary>
+    private static bool ReadSettings(Key key, JsonObject settings)
     {
-        var t = (settings["target"] as JsonValue)?.ToString()?.ToLowerInvariant();
-        wasSet = t is not null && Targets.ContainsKey(t);
-        return wasSet ? t! : DefaultTarget;
+        static string? Str(JsonObject s, string name) => (s[name] as JsonValue)?.ToString()?.ToLowerInvariant();
+
+        var t = Str(settings, "target");
+        bool complete = t is not null && Targets.ContainsKey(t);
+        key.Target = complete ? t! : DefaultTarget;
+        if (key.Action != AdjustUuid) return complete;
+
+        if (!AdjustTargets.Contains(key.Target)) { key.Target = DefaultTarget; complete = false; }
+        var setting = Str(settings, "setting");
+        if (setting is not null && Settings.ContainsKey(setting)) key.Setting = setting;
+        else { key.Setting = "min"; complete = false; }
+        var dir = Str(settings, "direction");
+        if (dir is "up" or "down") key.Up = dir == "up";
+        else { key.Up = true; complete = false; }
+        return complete;
     }
+
+    private static JsonObject ToSettings(Key key) => key.Action == AdjustUuid
+        ? new JsonObject { ["target"] = key.Target, ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" }
+        : new JsonObject { ["target"] = key.Target };
 
     private static bool IsStatusRequest(JsonObject? payload) => (string?)payload?["request"] == "status";
 

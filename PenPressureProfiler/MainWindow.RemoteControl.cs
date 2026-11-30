@@ -60,6 +60,55 @@ public partial class MainWindow : ICaptureSurface
     bool ICaptureSurface.PressCaptureToggle() => PressCaptureButton(ActiveCaptureButtons()?.Toggle);
     bool ICaptureSurface.PressClear()         => PressCaptureButton(ActiveCaptureButtons()?.Clear);
 
+    AccumulatorConfig? ICaptureSurface.GetAccumulatorConfig(string target)
+    {
+        AccumTarget? t = target switch
+        {
+            CaptureTargets.Iaf => AccumTarget.Iaf,
+            CaptureTargets.Max => AccumTarget.MaxPressure,
+            _ => null,
+        };
+        if (t is not { } at) return null;
+        var (min, max, width) = _accumulatorController.GetConfig(at);
+        return new AccumulatorConfig(min, max, width);
+    }
+
+    /// <summary>Same paths as the UI: the range slider's wheel nudge (one snap
+    /// step, then RangeCommitted → ApplyAccumulatorConfig, which rebuilds and
+    /// CLEARS that page's buckets), or selecting the neighbouring item in the
+    /// bucket picker (data kept).</summary>
+    string? ICaptureSurface.AdjustAccumulator(AccumulatorSetting setting, int direction)
+    {
+        if (_viewMode != "Accumulator" || !page_analysis.IsVisible)
+            return "Not on an accumulator page (iaf / max).";
+
+        switch (setting)
+        {
+            case AccumulatorSetting.RangeMin:
+            case AccumulatorSetting.RangeMax:
+            {
+                bool lower = setting == AccumulatorSetting.RangeMin;
+                if (!range_accum.IsEffectivelyEnabled) return "The range slider is unavailable right now.";
+                return range_accum.Nudge(lower, direction) ? null
+                    : $"Range {(lower ? "min" : "max")} can't go {(direction > 0 ? "higher" : "lower")}.";
+            }
+            case AccumulatorSetting.BucketSize:
+            {
+                if (!seg_accum_bucket.IsEffectivelyEnabled) return "The bucket picker is unavailable right now.";
+                // Picker items are bucket-width labels, smallest first.
+                var labels = (seg_accum_bucket.ItemsSource as IEnumerable<string>)?.ToList() ?? [];
+                int i = labels.IndexOf(seg_accum_bucket.SelectedItem as string ?? "");
+                int next = i + Math.Sign(direction);
+                if (i < 0 || next < 0 || next >= labels.Count)
+                    return $"Bucket size can't go {(direction > 0 ? "larger" : "smaller")}.";
+                seg_accum_bucket.SelectedItem = labels[next];   // → seg_accum_bucket_Changed
+                return null;
+            }
+            default:
+                return "Unknown setting.";
+        }
+    }
+
     private static bool PressCaptureButton((Button Button, Action<object?, RoutedEventArgs> Click)? b)
     {
         if (b is not { } x || !x.Button.IsEffectivelyEnabled) return false;

@@ -28,8 +28,35 @@ public static class CaptureActions
     public const string Clear  = "clear";
     public const string ShowPage = "page.show";
 
-    public static readonly IReadOnlyList<string> All = [Toggle, Start, Stop, Clear, ShowPage];
+    // Accumulator settings (iaf / max only). One UI step per command: the range
+    // slider's snap step, or the next bucket size in the picker.
+    public const string RangeMinUp     = "range.min.increase";
+    public const string RangeMinDown   = "range.min.decrease";
+    public const string RangeMaxUp     = "range.max.increase";
+    public const string RangeMaxDown   = "range.max.decrease";
+    public const string BucketUp       = "bucket.increase";
+    public const string BucketDown     = "bucket.decrease";
+
+    public static readonly IReadOnlyList<string> All =
+        [Toggle, Start, Stop, Clear, ShowPage, RangeMinUp, RangeMinDown, RangeMaxUp, RangeMaxDown, BucketUp, BucketDown];
+
+    /// <summary>For an accumulator-setting action: which setting and which way.</summary>
+    public static (AccumulatorSetting Setting, int Direction)? AccumulatorAdjustment(string action) => action switch
+    {
+        RangeMinUp   => (AccumulatorSetting.RangeMin, +1),
+        RangeMinDown => (AccumulatorSetting.RangeMin, -1),
+        RangeMaxUp   => (AccumulatorSetting.RangeMax, +1),
+        RangeMaxDown => (AccumulatorSetting.RangeMax, -1),
+        BucketUp     => (AccumulatorSetting.BucketSize, +1),
+        BucketDown   => (AccumulatorSetting.BucketSize, -1),
+        _ => null,
+    };
 }
+
+public enum AccumulatorSetting { RangeMin, RangeMax, BucketSize }
+
+/// <summary>An accumulator page's range and bucket size (gf).</summary>
+public sealed record AccumulatorConfig(double Min, double Max, double Bucket);
 
 /// <summary>
 /// What the handler needs from the window. All members are called on the UI
@@ -57,7 +84,17 @@ public interface ICaptureSurface
     /// Delete hotkey does. False if it is disabled or there is none.</summary>
     bool PressClear();
 
-    /// <summary>Raised (on the UI thread) after capture start/stop or a page change.</summary>
+    /// <summary>The range and bucket size of an accumulator page (iaf / max);
+    /// null for other targets. Each page keeps its own.</summary>
+    AccumulatorConfig? GetAccumulatorConfig(string target);
+
+    /// <summary>Moves one accumulator setting of the visible page by one UI step
+    /// (<paramref name="direction"/> = +1 / -1), through the same path as the
+    /// UI controls. Returns an error message, or null on success.</summary>
+    string? AdjustAccumulator(AccumulatorSetting setting, int direction);
+
+    /// <summary>Raised (on the UI thread) after capture start/stop, a page change
+    /// or an accumulator setting change.</summary>
     event EventHandler? StateChanged;
 }
 
@@ -101,6 +138,10 @@ public sealed class CaptureControlHandler : IControlHandler
         if (!CaptureTargets.All.Contains(target))
             return ControlResult.Fail($"Unknown target \"{command.Target}\". Expected one of: {string.Join(", ", CaptureTargets.All)}.");
 
+        var adjust = CaptureActions.AccumulatorAdjustment(action);
+        if (adjust is not null && target is not (CaptureTargets.Iaf or CaptureTargets.Max))
+            return ControlResult.Fail($"\"{action}\" applies only to the iaf and max pages.");
+
         // Read before navigating: going from max to iaf carries a running
         // accumulator over to iaf, which would flip what "toggle" means.
         bool wasCapturing = _surface.IsCapturing(target);
@@ -110,6 +151,10 @@ public sealed class CaptureControlHandler : IControlHandler
             return ControlResult.Fail($"Couldn't switch to the {target} page.");
 
         if (action == CaptureActions.ShowPage) return ControlResult.Success;   // navigation above is the whole job
+
+        if (adjust is { } a)
+            return _surface.AdjustAccumulator(a.Setting, a.Direction) is { } error
+                ? ControlResult.Fail(error) : ControlResult.Success;
 
         if (action == CaptureActions.Clear)
             return _surface.PressClear() ? ControlResult.Success
@@ -130,11 +175,23 @@ public sealed class CaptureControlHandler : IControlHandler
             : ControlResult.Fail($"Capture on the {target} page didn't {(want ? "start" : "stop")}.");
     }
 
-    /// <summary>{"page": "...", "capturing": {"iaf": bool, ...}}. Call on the UI thread.</summary>
+    /// <summary>{"page": "...", "capturing": {"iaf": bool, ...},
+    /// "accumulator": {"iaf": {"min","max","bucket"}, "max": {...}}}. Call on the UI thread.</summary>
     public JsonObject BuildState()
     {
         var capturing = new JsonObject();
-        foreach (var t in CaptureTargets.All) capturing[t] = _surface.IsCapturing(t);
-        return new JsonObject { ["page"] = _surface.CurrentPage, ["capturing"] = capturing };
+        var accumulator = new JsonObject();
+        foreach (var t in CaptureTargets.All)
+        {
+            capturing[t] = _surface.IsCapturing(t);
+            if (_surface.GetAccumulatorConfig(t) is { } c)
+                accumulator[t] = new JsonObject { ["min"] = c.Min, ["max"] = c.Max, ["bucket"] = c.Bucket };
+        }
+        return new JsonObject
+        {
+            ["page"] = _surface.CurrentPage,
+            ["capturing"] = capturing,
+            ["accumulator"] = accumulator,
+        };
     }
 }

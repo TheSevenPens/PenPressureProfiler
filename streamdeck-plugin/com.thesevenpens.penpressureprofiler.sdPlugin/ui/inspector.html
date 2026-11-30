@@ -18,6 +18,9 @@
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #777; flex: none; }
     .dot.on { background: #43a047; }
     .hint { margin: 2px 0 0 108px; color: #7a7a7a; font-size: 8pt; line-height: 1.35; }
+    .adjust { display: none; }
+    body.is-adjust .adjust { display: flex; }
+    body.is-adjust .hint.adjust { display: block; }
   </style>
 </head>
 <body>
@@ -26,10 +29,29 @@
     <select id="target">
       <option value="iaf">IAF</option>
       <option value="max">Max</option>
-      <option value="response">Response</option>
-      <option value="timeseries">Time Series</option>
+      <option value="response" class="not-adjust">Response</option>
+      <option value="timeseries" class="not-adjust">Time Series</option>
     </select>
   </div>
+  <!-- Adjust keys only -->
+  <div class="row adjust">
+    <label for="setting">Setting</label>
+    <select id="setting">
+      <option value="min">Range min</option>
+      <option value="max">Range max</option>
+      <option value="bucket">Bucket size</option>
+    </select>
+  </div>
+  <div class="row adjust">
+    <label for="direction">Direction</label>
+    <select id="direction">
+      <option value="up">Increase (+)</option>
+      <option value="down">Decrease (−)</option>
+    </select>
+  </div>
+  <div class="hint adjust">One step per press: 0.5 gf (IAF) or 25 gf (Max) for the
+    range, the next bucket size for the bucket. Changing the range clears that
+    page's buckets, as in the app; the bucket size keeps them.</div>
   <div class="row">
     <label>App</label>
     <div class="status"><span id="dot" class="dot"></span><span id="status">Checking…</span></div>
@@ -55,7 +77,11 @@
       uuid = inUuid;
       const action = JSON.parse(actionInfo);
       actionUuid = action.action;
-      $('target').value = (action.payload.settings && action.payload.settings.target) || 'iaf';
+      if (actionUuid.endsWith('.adjust')) {
+        document.body.classList.add('is-adjust');
+        document.querySelectorAll('.not-adjust').forEach(o => o.remove());
+      }
+      showSettings(action.payload.settings || {});
 
       ws = new WebSocket('ws://127.0.0.1:' + port);
       ws.onopen = () => {
@@ -69,7 +95,7 @@
           const p = data.payload.settings.port;
           $('port').value = p || DEFAULT_PORT;
         } else if (data.event === 'didReceiveSettings') {
-          $('target').value = data.payload.settings.target || 'iaf';
+          showSettings(data.payload.settings || {});
         } else if (data.event === 'sendToPropertyInspector') {
           showStatus(data.payload);
         }
@@ -88,9 +114,21 @@
         : 'Not running (port ' + s.port + ')';
     }
 
-    $('target').addEventListener('change', () => {
-      send('setSettings', { payload: { target: $('target').value } });
-    });
+    function showSettings(s) {
+      $('target').value = s.target || 'iaf';
+      $('setting').value = s.setting || 'min';
+      $('direction').value = s.direction || 'up';
+    }
+
+    function saveSettings() {
+      const payload = { target: $('target').value };
+      if (document.body.classList.contains('is-adjust')) {
+        payload.setting = $('setting').value;
+        payload.direction = $('direction').value;
+      }
+      send('setSettings', { payload });
+    }
+    ['target', 'setting', 'direction'].forEach(id => $(id).addEventListener('change', saveSettings));
 
     let portTimer;
     $('port').addEventListener('input', () => {

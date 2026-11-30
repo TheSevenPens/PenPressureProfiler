@@ -1917,6 +1917,7 @@ public partial class MainWindow : Window
                       && Math.Abs(max - _accumulatorController.MaxGf) < 1e-9;
         if (rangeSame) _accumulatorController.SetWidth(width);
         else           _accumulatorController.Configure(min, max, width);
+        RaiseRemoteStateChanged();   // remote keys show range / bucket
 
         if (!_accumReady) return;   // plots not initialised yet (early OnOpened)
         InitializeAccumulatorPlot();   // reset axis range to the new bounds
@@ -2345,6 +2346,7 @@ public partial class MainWindow : Window
             SyncAccumRangeSlider();
             PopulateAccumBucketPicker(_accumulatorController.CurrentBucketWidths, _accumulatorController.BucketWidth);
             _suppressAccumConfig = false;
+            RaiseRemoteStateChanged();   // loaded range / bucket
 
             _accumRows = null;   // rebuild the table rows for the loaded span
             InitializeAccumulatorPlot();
