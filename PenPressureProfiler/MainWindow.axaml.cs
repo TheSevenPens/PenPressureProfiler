@@ -109,6 +109,7 @@ public partial class MainWindow : Window
     // Open scale-lag measurement tool (non-modal). While set, live pen/scale
     // samples are forwarded to it. Cleared when the window closes.
     private MeasureScaleLagWindow? _lagWindow;
+    private ScaleProbeWindow? _probeWindow;
 
     // Scale-lag compensation (checkbox-controlled, on by default). When on, pen
     // events into the accumulator are time-aligned by the measured scale response
@@ -816,6 +817,7 @@ public partial class MainWindow : Window
         _physicalPressure = record.ReadingAsDouble;
         if (record.DecimalPlaces > _scaleDecimals) _scaleDecimals = record.DecimalPlaces;
         reading_phys_pressure.Value = $"{FormatGf(_physicalPressure)}";
+        _probeWindow?.FeedReading(reading_phys_pressure.Value);
         big_phys_pressure.Text      = reading_phys_pressure.Value;
 
         // Capture chart: move the live vertical line with the scale.
@@ -1162,6 +1164,15 @@ public partial class MainWindow : Window
         _lagWindow = new MeasureScaleLagWindow();
         _lagWindow.Closed += (_, _) => _lagWindow = null;
         _lagWindow.Show(this);   // non-modal so pen/scale input keeps flowing
+    }
+
+    // TEMPORARY diagnostic: probe the scale for an undocumented tare/zero command.
+    private void btn_scale_probe_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_probeWindow is not null) { _probeWindow.Activate(); return; }
+        _probeWindow = new ScaleProbeWindow(_scaleManager);
+        _probeWindow.Closed += (_, _) => _probeWindow = null;
+        _probeWindow.Show(this);   // non-modal so scale readings keep flowing
     }
 
     // ── Accumulator options (settings page) ─────────────────────────────────

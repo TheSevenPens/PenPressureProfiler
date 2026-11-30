@@ -206,3 +206,12 @@ Modal **Tools ▸ Options** dialog (`btn_options_Click` → `ShowDialog<AppOptio
 ```
 
 Edits a copy of [`AppOptions`](../PenPressureProfiler/Model/AppOptions.cs); **Done** returns it (MainWindow applies via `SetScaleLagComp` and `_accumRequireProximity`), **Cancel** / `Esc` return null. `chk_scale_lag` is the Accumulator scale-lag toggle (label's "… ms" filled from `ScaleSessionManager.ResponseLagMs`, on by default); `chk_require_proximity` gates Accumulator recording on pen proximity (`AppOptions.AccumulatorRequirePenProximity`, **off** by default = record regardless). This dialog is the home for future app options.
+
+## ScaleProbeWindow
+
+**Temporary diagnostic.** Non-modal; opened from the Scale page's **diagnostics ▸ Scale Command Probe…** button (`btn_scale_probe_Click`). Used to hunt for an undocumented tare/zero command on the scale.
+
+- Header: instructions, `txt_hint` ("Start the scale first", shown while `ScaleSessionManager.IsPortOpen` is false; a 300 ms timer polls it), live reading `txt_reading` (fed by `MainWindow.OnScaleReading` → `FeedReading`), and `chk_dtr` / `chk_rts` (→ `SetDtr` / `SetRts`, re-applied when the port reopens).
+- Left: `panel_candidates`, one row per candidate byte sequence (readable form + hex + **Send** → `ScaleSessionManager.SendRaw`).
+- Right: `txt_received` (every raw line, via `ScaleSessionManager.RawLineReceived`, newest first) and `txt_sent` (timestamped send log).
+- Footer: `txt_custom` + `btn_custom_send`; supports `\r \n \t \ \xNN` escapes.

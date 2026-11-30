@@ -590,6 +590,13 @@
                             Click="btn_measure_scale_lag_Click"
                             ToolTip.Tip="Open the scale lag measurement tool."/>
 
+                    <!-- TEMPORARY diagnostic: hunt for an undocumented tare command. -->
+                    <TextBlock Classes="zune-section" Text="diagnostics"/>
+                    <TextBlock Classes="zune-label" Text="temporary: try commands to find a tare/zero the scale accepts"/>
+                    <Button Content="Scale Command Probe…"
+                            Click="btn_scale_probe_Click"
+                            ToolTip.Tip="Open the temporary Scale Command Probe (sends candidate tare/zero/print commands)."/>
+
                 </StackPanel>
             </ScrollViewer>
 
