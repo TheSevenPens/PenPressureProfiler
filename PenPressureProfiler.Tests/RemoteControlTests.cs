@@ -145,8 +145,8 @@ internal sealed class FakeSurface : ICaptureSurface
     // Accumulator settings per page; adjustments act on the visible page.
     public readonly Dictionary<string, AccumulatorConfig> Accum = new()
     {
-        ["iaf"] = new(0, 10, 0.5),
-        ["max"] = new(0, 500, 25),
+        ["iaf"] = new(5, 10, 0, 10, 0.5),
+        ["max"] = new(250, 500, 0, 500, 25),
     };
     public readonly List<(AccumulatorSetting, int, string)> Adjustments = [];
     public string? AdjustError;
@@ -160,8 +160,8 @@ internal sealed class FakeSurface : ICaptureSurface
         var c = Accum[Page];
         Accum[Page] = setting switch
         {
-            AccumulatorSetting.RangeMin => c with { Min = c.Min + direction },
-            AccumulatorSetting.RangeMax => c with { Max = c.Max + direction },
+            AccumulatorSetting.Center => c with { Center = c.Center + direction, Min = c.Min + direction, Max = c.Max + direction },
+            AccumulatorSetting.Width  => c with { Width = c.Width + 2 * direction, Min = c.Min - direction, Max = c.Max + direction },
             _ => c with { Bucket = c.Bucket * (direction > 0 ? 2 : 0.5) },
         };
         Raise();
@@ -288,10 +288,10 @@ public class CaptureControlHandlerTests
     }
 
     [Theory]
-    [InlineData(CaptureActions.RangeMinUp,   AccumulatorSetting.RangeMin,   +1)]
-    [InlineData(CaptureActions.RangeMinDown, AccumulatorSetting.RangeMin,   -1)]
-    [InlineData(CaptureActions.RangeMaxUp,   AccumulatorSetting.RangeMax,   +1)]
-    [InlineData(CaptureActions.RangeMaxDown, AccumulatorSetting.RangeMax,   -1)]
+    [InlineData(CaptureActions.CenterUp,     AccumulatorSetting.Center,     +1)]
+    [InlineData(CaptureActions.CenterDown,   AccumulatorSetting.Center,     -1)]
+    [InlineData(CaptureActions.WidthUp,      AccumulatorSetting.Width,      +1)]
+    [InlineData(CaptureActions.WidthDown,    AccumulatorSetting.Width,      -1)]
     [InlineData(CaptureActions.BucketUp,     AccumulatorSetting.BucketSize, +1)]
     [InlineData(CaptureActions.BucketDown,   AccumulatorSetting.BucketSize, -1)]
     public void Accumulator_adjust_navigates_then_adjusts_that_page(string action, AccumulatorSetting setting, int dir)
@@ -313,13 +313,49 @@ public class CaptureControlHandlerTests
         Assert.Empty(_s.Adjustments);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("current")]
+    [InlineData("CURRENT")]
+    public void Accumulator_adjust_without_target_acts_on_the_visible_page(string? target)
+    {
+        _s.Page = "max";
+        Assert.True(Run(CaptureActions.WidthUp, target).Ok);
+        Assert.Equal([(AccumulatorSetting.Width, +1, "max")], _s.Adjustments);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Theory]
+    [InlineData("response")]
+    [InlineData("settings")]
+    public void Accumulator_adjust_without_target_fails_off_iaf_and_max_without_navigating(string page)
+    {
+        _s.Page = page;
+        var r = Run(CaptureActions.CenterUp, null);
+        Assert.False(r.Ok);
+        Assert.Contains("needs the iaf or max page", r.Error);
+        Assert.Equal(0, _s.Navigations);
+        Assert.Empty(_s.Adjustments);
+    }
+
+    [Theory]
+    [InlineData(CaptureActions.Clear)]
+    [InlineData(CaptureActions.Toggle)]
+    [InlineData(CaptureActions.ShowPage)]
+    public void Other_actions_still_need_a_real_target(string action)
+    {
+        _s.Page = "iaf";
+        Assert.False(Run(action, null).Ok);
+        Assert.False(Run(action, "current").Ok);
+    }
+
     [Fact]
     public void Accumulator_adjust_reports_limits()
     {
-        _s.AdjustError = "Range min can't go lower.";
-        var r = Run(CaptureActions.RangeMinDown, "iaf");
+        _s.AdjustError = "Center can't go lower.";
+        var r = Run(CaptureActions.CenterDown, "iaf");
         Assert.False(r.Ok);
-        Assert.Equal("Range min can't go lower.", r.Error);
+        Assert.Equal("Center can't go lower.", r.Error);
     }
 
     [Fact]
@@ -328,9 +364,11 @@ public class CaptureControlHandlerTests
         var h = Handler();
         JsonObject? seen = null;
         h.StateChanged += (_, s) => seen = s;
-        h.Execute(new ControlCommand(null, CaptureActions.RangeMaxUp, "iaf"));
+        h.Execute(new ControlCommand(null, CaptureActions.WidthUp, "iaf"));
 
         var acc = seen!["accumulator"]!;
+        Assert.Equal(12.0, (double)acc["iaf"]!["width"]!);
+        Assert.Equal(5.0, (double)acc["iaf"]!["center"]!);
         Assert.Equal(11.0, (double)acc["iaf"]!["max"]!);
         Assert.Equal(0.5, (double)acc["iaf"]!["bucket"]!);
         Assert.Equal(500.0, (double)acc["max"]!["max"]!);

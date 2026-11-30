@@ -34,8 +34,8 @@ public sealed class PenPressureActions
     // Adjust key: setting → (state field, title label). Only iaf / max have them.
     private static readonly Dictionary<string, (string Field, string Label)> Settings = new()
     {
-        ["min"]    = ("min", "Min"),
-        ["max"]    = ("max", "Max"),
+        ["center"] = ("center", "Ctr"),
+        ["width"]  = ("width", "Width"),
         ["bucket"] = ("bucket", "Bucket"),
     };
     private static readonly string[] AdjustTargets = ["iaf", "max"];
@@ -46,7 +46,7 @@ public sealed class PenPressureActions
         public string Context { get; } = context;
         public string Target { get; set; } = DefaultTarget;
         // Adjust keys only.
-        public string Setting { get; set; } = "min";
+        public string Setting { get; set; } = "center";
         public bool Up { get; set; } = true;
         /// <summary>What the key shows now, so unchanged state isn't re-sent.</summary>
         public (bool Connected, bool On, string Title, string Image)? Shown { get; set; }
@@ -133,13 +133,27 @@ public sealed class PenPressureActions
             PageUuid    => "page.show",
             AdjustUuid  => key.Setting == "bucket"
                 ? $"bucket.{(key.Up ? "increase" : "decrease")}"
-                : $"range.{key.Setting}.{(key.Up ? "increase" : "decrease")}",
+                : $"range.{key.Setting}.{(key.Up ? "increase" : "decrease")}",   // range.center.* / range.width.*
             _           => "clear",
         };
-        var result = await _app.SendCommandAsync(action, key.Target);
+
+        // Adjust keys act on whichever of IAF / Max is showing and never switch
+        // pages: elsewhere they're dimmed and just alert.
+        string? target = key.Target;
+        if (key.Action == AdjustUuid)
+        {
+            if (CurrentAccumPage() is null)
+            {
+                await _sd.ShowAlertAsync(key.Context);
+                return;
+            }
+            target = null;   // = the visible iaf / max page (the app checks again)
+        }
+
+        var result = await _app.SendCommandAsync(action, target);
         if (!result.Ok)
         {
-            await _sd.LogAsync($"{action} {key.Target} failed: {result.Error}");
+            await _sd.LogAsync($"{action} {target ?? "current page"} failed: {result.Error}");
             await _sd.ShowAlertAsync(key.Context);
             key.Shown = null;   // repaint from the app's real state
             await RenderAsync(key);
@@ -178,12 +192,17 @@ public sealed class PenPressureActions
             string title, image;   // image "" = manifest image
             if (key.Action == AdjustUuid)
             {
+                // The visible IAF / Max page's value; dimmed with "–" elsewhere.
                 var (field, label) = Settings[key.Setting];
-                string head = $"{names.Short} {label}";
-                string value = state?["accumulator"]?[key.Target]?[field] is JsonValue v && v.TryGetValue<double>(out var d)
-                    ? d.ToString("0.##", CultureInfo.InvariantCulture) + " gf" : "";
-                title = connected ? $"{head}\n{value}" : $"{head}\noffline";
-                image = $"key-adjust-{(key.Up ? "up" : "down")}{(connected ? "" : "-offline")}";
+                var page = connected ? CurrentAccumPage() : null;
+                if (page is not null)
+                {
+                    string value = state?["accumulator"]?[page]?[field] is JsonValue v && v.TryGetValue<double>(out var d)
+                        ? d.ToString("0.##", CultureInfo.InvariantCulture) + " gf" : "";
+                    title = $"{Targets[page].Short} {label}\n{value}";
+                }
+                else title = $"{label}\n{(connected ? "–" : "offline")}";
+                image = $"key-adjust-{(key.Up ? "up" : "down")}{(page is null ? "-offline" : "")}";
             }
             else
             {
@@ -227,14 +246,30 @@ public sealed class PenPressureActions
         static string? Str(JsonObject s, string name) => (s[name] as JsonValue)?.ToString()?.ToLowerInvariant();
 
         var t = Str(settings, "target");
-        bool complete = t is not null && Targets.ContainsKey(t);
-        key.Target = complete ? t! : DefaultTarget;
-        if (key.Action != AdjustUuid) return complete;
+        bool complete;
+        if (key.Action != AdjustUuid)
+        {
+            complete = t is not null && Targets.ContainsKey(t);
+            key.Target = complete ? t! : DefaultTarget;
+            return complete;
+        }
 
-        if (!AdjustTargets.Contains(key.Target)) { key.Target = DefaultTarget; complete = false; }
+        // Adjust keys have no page (they follow the visible IAF / Max page).
+        // Keys from plugin ≤ 1.3 stored one: report incomplete so willAppear
+        // re-saves the settings without it.
+        complete = t is null;
         var setting = Str(settings, "setting");
-        if (setting is not null && Settings.ContainsKey(setting)) key.Setting = setting;
-        else { key.Setting = "min"; complete = false; }
+        // Keys set up with plugin 1.2 (range "min" / "max") migrate to the
+        // center / width model: min ± → center ±, max ± → width ±, so a set of
+        // four range keys becomes the four keys the new model needs. Reported
+        // as incomplete so willAppear saves the new value onto the key.
+        setting = setting switch { "min" => "center", "max" => "width", _ => setting };
+        if (setting is not null && Settings.ContainsKey(setting))
+        {
+            key.Setting = setting;
+            if (Str(settings, "setting") != setting) complete = false;
+        }
+        else { key.Setting = "center"; complete = false; }
         var dir = Str(settings, "direction");
         if (dir is "up" or "down") key.Up = dir == "up";
         else { key.Up = true; complete = false; }
@@ -242,8 +277,15 @@ public sealed class PenPressureActions
     }
 
     private static JsonObject ToSettings(Key key) => key.Action == AdjustUuid
-        ? new JsonObject { ["target"] = key.Target, ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" }
+        ? new JsonObject { ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" }
         : new JsonObject { ["target"] = key.Target };
+
+    /// <summary>"iaf" / "max" when that page is showing in the app, else null.</summary>
+    private string? CurrentAccumPage()
+    {
+        var page = (_app.State?["page"] as JsonValue)?.ToString();
+        return AdjustTargets.Contains(page) ? page : null;
+    }
 
     private static bool IsStatusRequest(JsonObject? payload) => (string?)payload?["request"] == "status";
 

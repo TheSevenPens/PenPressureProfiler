@@ -69,14 +69,14 @@ public partial class MainWindow : ICaptureSurface
             _ => null,
         };
         if (t is not { } at) return null;
-        var (min, max, width) = _accumulatorController.GetConfig(at);
-        return new AccumulatorConfig(min, max, width);
+        var (min, max, bucket) = _accumulatorController.GetConfig(at);
+        var (center, width) = _accumRange[at];
+        return new AccumulatorConfig(center, width, min, max, bucket);
     }
 
-    /// <summary>Same paths as the UI: the range slider's wheel nudge (one snap
-    /// step, then RangeCommitted → ApplyAccumulatorConfig, which rebuilds and
-    /// CLEARS that page's buckets), or selecting the neighbouring item in the
-    /// bucket picker (data kept).</summary>
+    /// <summary>Same paths as the UI: one spinner step on Center / Width (→
+    /// ApplyAccumulatorConfig, which rebuilds and CLEARS that page's buckets),
+    /// or selecting the neighbouring item in the bucket picker (data kept).</summary>
     string? ICaptureSurface.AdjustAccumulator(AccumulatorSetting setting, int direction)
     {
         if (_viewMode != "Accumulator" || !page_analysis.IsVisible)
@@ -84,13 +84,14 @@ public partial class MainWindow : ICaptureSurface
 
         switch (setting)
         {
-            case AccumulatorSetting.RangeMin:
-            case AccumulatorSetting.RangeMax:
+            case AccumulatorSetting.Center:
+            case AccumulatorSetting.Width:
             {
-                bool lower = setting == AccumulatorSetting.RangeMin;
-                if (!range_accum.IsEffectivelyEnabled) return "The range slider is unavailable right now.";
-                return range_accum.Nudge(lower, direction) ? null
-                    : $"Range {(lower ? "min" : "max")} can't go {(direction > 0 ? "higher" : "lower")}.";
+                bool center = setting == AccumulatorSetting.Center;
+                if (!(center ? num_accum_center : num_accum_width).IsEffectivelyEnabled)
+                    return $"The {(center ? "center" : "width")} control is unavailable right now.";
+                return StepAccumRange(center, direction) ? null
+                    : $"{(center ? "Center" : "Width")} can't go {(direction > 0 ? "higher" : "lower")}.";
             }
             case AccumulatorSetting.BucketSize:
             {
