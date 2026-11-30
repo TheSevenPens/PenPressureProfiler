@@ -570,6 +570,11 @@
                         </StackPanel>
                     </controls:StatusDotRow>
 
+                    <!-- Tested hardware note (the probe found no serial command the scale accepts). -->
+                    <TextBlock Classes="zune-label" Margin="0,10,0,0"
+                               TextWrapping="Wrap" MaxWidth="480" HorizontalAlignment="Left"
+                               Text="Tested with the U.S. Solid USS-DBS86-5 balance (9600 baud). The app reads weights from it, but this scale doesn't accept commands over serial — tare and zero must be done with the scale's own buttons."/>
+
                     <TextBlock Classes="zune-section" Text="logging"/>
                     <TextBlock Classes="zune-label" Text="csv log of pen and scale readings"/>
                     <controls:StatusDotRow x:Name="row_logging"
