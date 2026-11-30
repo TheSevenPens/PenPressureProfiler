@@ -199,7 +199,12 @@ public partial class MainWindow : Window
             WindowTransparencyLevel.None
         };
 
+        // Apply the saved theme before the window is built so it never
+        // flashes the wrong colours on startup.
+        ApplyTheme(AppThemeNames.Parse(_userSettings.Theme));
+
         InitializeComponent();
+        InitThemePicker();
         // The pivot's first SelectionChanged fires inside InitializeComponent,
         // before the pages exist, so sync the visible page once they do.
         ShowPivotPage();
@@ -648,6 +653,7 @@ public partial class MainWindow : Window
     private const int ScalePageIndex  = 4;
     private const int TabletPageIndex = 5;
     private const int AboutPageIndex  = 6;
+    private const int SettingsPageIndex = 7;
 
     /// <summary>Selects the iaf / max navigation item for a measure (e.g. after
     /// loading an accumulator file), if an accumulator item is showing.</summary>
@@ -667,6 +673,7 @@ public partial class MainWindow : Window
         page_scale.IsVisible    = i == ScalePageIndex;
         page_tablet.IsVisible   = i == TabletPageIndex;
         page_about.IsVisible    = i == AboutPageIndex;
+        page_settings.IsVisible = i == SettingsPageIndex;
 
         // Visiting scale/tablet leaves the analysis mode as it was.
         if (_viewModeReady && i < PivotModes.Length)
@@ -674,6 +681,46 @@ public partial class MainWindow : Window
             if (PivotModes[i].Target is { } target) SetAccumTarget(target);
             SetViewMode(PivotModes[i].Mode);
         }
+    }
+
+    // ── Settings: theme ──────────────────────────────────────────────────────
+
+    private static readonly AppTheme[] ThemeChoices = [AppTheme.System, AppTheme.Light, AppTheme.Dark];
+    private bool _suppressThemeSave;
+
+    /// <summary>Fills the theme picker and selects the saved choice without
+    /// re-saving it.</summary>
+    private void InitThemePicker()
+    {
+        var names = ThemeChoices.Select(t => t.ToName()).ToList();
+        _suppressThemeSave = true;
+        seg_theme.ItemsSource  = names;
+        seg_theme.SelectedItem = AppThemeNames.Parse(_userSettings.Theme).ToName();
+        _suppressThemeSave = false;
+    }
+
+    private void seg_theme_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressThemeSave) return;
+        if (seg_theme.SelectedItem is not string name) return;
+        var theme = AppThemeNames.Parse(name);
+        ApplyTheme(theme);
+        if (_userSettings.Theme == theme.ToName()) return;
+        _userSettings.Theme = theme.ToName();
+        _userSettings.Save();
+    }
+
+    /// <summary>Sets the app-wide theme. Charts re-theme through the
+    /// existing ActualThemeVariantChanged handler.</summary>
+    private static void ApplyTheme(AppTheme theme)
+    {
+        if (Application.Current is not { } app) return;
+        app.RequestedThemeVariant = theme switch
+        {
+            AppTheme.Light => Avalonia.Styling.ThemeVariant.Light,
+            AppTheme.Dark  => Avalonia.Styling.ThemeVariant.Dark,
+            _              => Avalonia.Styling.ThemeVariant.Default,
+        };
     }
 
     private void comboBox_comport_SelectionChanged(object? sender, SelectionChangedEventArgs e)

@@ -139,6 +139,7 @@
             </TabStripItem>
             <TabStripItem Content="tablet"/>
             <TabStripItem Content="about"/>
+            <TabStripItem Content="settings"/>
         </TabStrip>
 
         <Panel>
@@ -663,6 +664,26 @@
                                 Click="btn_about_readme_Click"
                                 Content="README / documentation"/>
                     </StackPanel>
+
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ── SETTINGS: app preferences (saved to settings.json) ── -->
+            <ScrollViewer x:Name="page_settings" IsVisible="False">
+                <StackPanel Classes="zune-page">
+
+                    <TextBlock Classes="zune-section" Text="appearance"/>
+                    <TextBlock Classes="zune-label" Text="theme"/>
+                    <ListBox x:Name="seg_theme" Classes="segmented"
+                             SelectionMode="AlwaysSelected"
+                             SelectionChanged="seg_theme_Changed"
+                             ToolTip.Tip="System follows the Windows light/dark setting.">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{Binding}" FontSize="15"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
 
                 </StackPanel>
             </ScrollViewer>
