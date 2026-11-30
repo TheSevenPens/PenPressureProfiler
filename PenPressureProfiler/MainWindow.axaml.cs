@@ -52,7 +52,13 @@ public partial class MainWindow : Window
     // ── Stability ─────────────────────────────────────────────────────────────────
 
     private readonly StabilityController _stabilityController = new();
-    private bool     _stabilityEnabled;
+    // Setter refreshes the Start/Stop button + REC indicator from any path.
+    private bool _stabilityEnabled
+    {
+        get => _stabilityEnabledValue;
+        set { _stabilityEnabledValue = value; UpdateCaptureIndicators(); }
+    }
+    private bool _stabilityEnabledValue;
 
     private readonly List<double> _stabilityRawX         = [];
     private readonly List<double> _stabilityRawY         = [];
@@ -105,7 +111,13 @@ public partial class MainWindow : Window
     private bool _applyingTolerancePreset;
 
     private readonly AccumulatorController _accumulatorController = new();
-    private bool _accumulatorEnabled;
+    // Setter refreshes the Start/Stop button + REC indicator from any path.
+    private bool _accumulatorEnabled
+    {
+        get => _accumulatorEnabledValue;
+        set { _accumulatorEnabledValue = value; UpdateCaptureIndicators(); }
+    }
+    private bool _accumulatorEnabledValue;
 
     // Open scale-lag measurement tool (non-modal). While set, live pen/scale
     // samples are forwarded to it. Cleared when the window closes.
@@ -206,6 +218,7 @@ public partial class MainWindow : Window
 
         InitializeComponent();
         InitThemePicker();
+        UpdateCaptureIndicators();
         // The pivot's first SelectionChanged fires inside InitializeComponent,
         // before the pages exist, so sync the visible page once they do.
         ShowPivotPage();
@@ -412,7 +425,6 @@ public partial class MainWindow : Window
         {
             case "Accumulator":
                 SetActiveTab("accumulator");
-                btn_accumulator_enable.Content = _accumulatorEnabled ? "Stop" : "Start";
                 RefreshAccumulatorPlot();
                 UpdateAccumulatorData();
                 break;
@@ -1399,6 +1411,51 @@ public partial class MainWindow : Window
         _monitorScaleMarks.RemoveAll(m => m.T < cutoff);
     }
 
+    // ── Capture status: Start/Stop button icons + REC indicator ───────────────────
+
+    private static readonly IBrush RecordRedBrush = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xE5, 0x39, 0x35));
+
+    /// <summary>
+    /// Syncs every capture-status visual with _stabilityEnabled /
+    /// _accumulatorEnabled: each Start/Stop button shows a red ● "Start" when
+    /// idle or a ■ "Stop" while running, and the live-pressure bar's big dot is
+    /// red + pulsing "REC" while any capture runs, hollow grey "IDLE" otherwise.
+    /// Called from the two flags' setters, so every start/stop path updates it.
+    /// </summary>
+    private void UpdateCaptureIndicators()
+    {
+        if (btn_stability_enable is null) return;   // pre-InitializeComponent
+        SetCaptureButtonState(btn_stability_enable,   _stabilityEnabled);
+        SetCaptureButtonState(btn_accumulator_enable, _accumulatorEnabled);
+
+        bool any = _stabilityEnabled || _accumulatorEnabled;
+        capture_status_dot.Classes.Set("on", any);
+        capture_status_text.Text = any ? "REC" : "IDLE";
+        if (any) capture_status_text.Foreground = RecordRedBrush;
+        else     capture_status_text.ClearValue(TextBlock.ForegroundProperty);  // back to the style's grey
+        capture_status.SetValue(ToolTip.TipProperty, any
+            ? "Capturing" + (_accumulatorEnabled ? " (accumulator)" : "") + (_stabilityEnabled ? " (auto-capture)" : "")
+            : "Not capturing. Press Space or Start to begin.");
+    }
+
+    private static void SetCaptureButtonState(Button button, bool running)
+    {
+        Control icon = running
+            ? new Avalonia.Controls.Shapes.Rectangle { Width = 9, Height = 9 }
+            : new Avalonia.Controls.Shapes.Ellipse   { Width = 10, Height = 10, Fill = RecordRedBrush };
+        if (running)   // stop square follows the button's text colour (theme-aware)
+            icon.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, button.GetObservable(ForegroundProperty));
+
+        var label = new TextBlock { Text = running ? "Stop" : "Start", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        icon.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        button.Content = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 6,
+            Children = { icon, label },
+        };
+    }
+
     // ── Space hotkey: toggle capture ──────────────────────────────────────────────
     // On the capture pages (iaf / max / response / time series) Space acts like
     // the CAPTURE group's Start/Stop button. Ignored while typing in a text
@@ -1467,7 +1524,6 @@ public partial class MainWindow : Window
     private void btn_stability_enable_Click(object? sender, RoutedEventArgs e)
     {
         _stabilityEnabled = !_stabilityEnabled;
-        btn_stability_enable.Content = _stabilityEnabled ? "Stop" : "Start";
 
         // Convenience: starting capture also starts the scale (if a COM port is
         // selected and the scale isn't already reading). Stopping capture
@@ -2076,7 +2132,6 @@ public partial class MainWindow : Window
     private void btn_accumulator_enable_Click(object? sender, RoutedEventArgs e)
     {
         _accumulatorEnabled = !_accumulatorEnabled;
-        btn_accumulator_enable.Content = _accumulatorEnabled ? "Stop" : "Start";
         _penLagQueue.Clear();
 
         // Starting accumulation also starts the scale (if a port is selected).
@@ -2208,7 +2263,6 @@ public partial class MainWindow : Window
 
             // Stop any running accumulation so it doesn't overwrite the loaded data.
             _accumulatorEnabled = false;
-            btn_accumulator_enable.Content = "Start";
             _penLagQueue.Clear();
             if (snap.Metadata is { } m) SetMetadata(m);
 

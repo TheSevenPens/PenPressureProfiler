@@ -164,6 +164,36 @@
                         <TextBlock Classes="zune-label" Text="scale physical" Margin="0"/>
                         <TextBlock x:Name="big_phys_pressure" Classes="zune-readout" Text="--"/>
                     </StackPanel>
+                    <!-- Capture status: big red pulsing dot + "REC" while any capture
+                         (accumulator or auto-capture) runs; hollow grey "IDLE" otherwise.
+                         Driven by UpdateCaptureIndicators in code-behind. -->
+                    <StackPanel x:Name="capture_status" VerticalAlignment="Bottom" Margin="0,0,0,8">
+                        <StackPanel.Styles>
+                            <Style Selector="Ellipse#capture_status_dot">
+                                <Setter Property="Fill" Value="Transparent"/>
+                                <Setter Property="Stroke" Value="{DynamicResource TertiaryTextBrush}"/>
+                                <Setter Property="StrokeThickness" Value="2"/>
+                            </Style>
+                            <Style Selector="Ellipse#capture_status_dot.on">
+                                <Setter Property="Fill" Value="#E53935"/>
+                                <Setter Property="Stroke" Value="#E53935"/>
+                                <Style.Animations>
+                                    <Animation Duration="0:0:0.9" IterationCount="Infinite"
+                                               PlaybackDirection="Alternate">
+                                        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                                        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.35"/></KeyFrame>
+                                    </Animation>
+                                </Style.Animations>
+                            </Style>
+                        </StackPanel.Styles>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Ellipse x:Name="capture_status_dot" Width="26" Height="26"
+                                     VerticalAlignment="Center"/>
+                            <TextBlock x:Name="capture_status_text" Classes="zune-label"
+                                       Text="IDLE" FontSize="22" FontWeight="SemiBold"
+                                       Margin="0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- ══════════════════════════════════════════════════════════════════ -->
