@@ -35,10 +35,20 @@ if ($sd) {
     $sd | Stop-Process
     $sd | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
 }
-# The plugin exe may outlive Stream Deck for a moment.
-Get-Process PenPressureProfiler.StreamDeck -ErrorAction SilentlyContinue | Stop-Process -Force
-
-if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+# The plugin exe may outlive Stream Deck for a moment, and Windows can keep
+# the exe locked briefly after it exits, so wait and retry the delete.
+$plugin = Get-Process PenPressureProfiler.StreamDeck -ErrorAction SilentlyContinue
+if ($plugin) {
+    $plugin | Stop-Process -Force
+    $plugin | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+}
+for ($i = 1; Test-Path $dest; $i++) {
+    try { Remove-Item $dest -Recurse -Force -ErrorAction Stop }
+    catch {
+        if ($i -ge 10) { throw "Couldn't remove the old plugin folder: $_" }
+        Start-Sleep -Milliseconds 500
+    }
+}
 Copy-Item $pluginSrc $dest -Recurse
 Write-Host "Installed to $dest"
 

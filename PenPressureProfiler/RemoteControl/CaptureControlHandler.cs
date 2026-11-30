@@ -26,8 +26,9 @@ public static class CaptureActions
     public const string Start  = "capture.start";
     public const string Stop   = "capture.stop";
     public const string Clear  = "clear";
+    public const string ShowPage = "page.show";
 
-    public static readonly IReadOnlyList<string> All = [Toggle, Start, Stop, Clear];
+    public static readonly IReadOnlyList<string> All = [Toggle, Start, Stop, Clear, ShowPage];
 }
 
 /// <summary>
@@ -107,6 +108,8 @@ public sealed class CaptureControlHandler : IControlHandler
         if (_surface.CurrentPage != target) _surface.ShowPage(target);
         if (_surface.CurrentPage != target)
             return ControlResult.Fail($"Couldn't switch to the {target} page.");
+
+        if (action == CaptureActions.ShowPage) return ControlResult.Success;   // navigation above is the whole job
 
         if (action == CaptureActions.Clear)
             return _surface.PressClear() ? ControlResult.Success

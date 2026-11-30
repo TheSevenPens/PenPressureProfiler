@@ -6,13 +6,14 @@ They talk to the app's localhost control server
 
 ## Actions
 
-Both actions are under **PenPressureProfiler** in the Stream Deck action list.
+All three actions are under **PenPressureProfiler** in the Stream Deck action list.
 Each has a **Page** drop-down in its settings: IAF, Max, Response or Time
 Series. A key title shows the page.
 
 | Action      | Press | Key look |
 |-------------|-------|----------|
 | **Capture** | Start/stop capture on that page. Switches the app to the page first. | Grey ring + red dot when idle; red **REC** while that page is capturing (from any source: mouse, Space, another key). |
+| **Page**    | Switch the app to that page. | Window outline; turns blue and filled while that page is showing (however you got there: mouse, keyboard or a key). |
 | **Clear**   | That page's Clear (accumulator buckets on IAF/Max, all captures on Response/Time Series). Switches to the page first. | Trash can; a ✓ flashes on success. |
 
 When the app isn't running (or the port is wrong) keys dim, their title reads

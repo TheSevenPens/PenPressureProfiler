@@ -226,6 +226,46 @@ public class CaptureControlHandlerTests
     }
 
     [Fact]
+    public void Page_show_navigates_without_pressing_anything()
+    {
+        _s.Page = "response"; _s.Stability = true;
+        Assert.True(Run(CaptureActions.ShowPage, "max").Ok);
+        Assert.Equal("max", _s.Page);
+        Assert.Equal(0, _s.Clears);
+        Assert.False(_s.IsCapturing("max"));
+        Assert.True(_s.Stability);   // stability keeps running across pages
+    }
+
+    [Fact]
+    public void Page_show_on_the_current_page_is_a_no_op()
+    {
+        _s.Page = "iaf";
+        Assert.True(Run(CaptureActions.ShowPage, "iaf").Ok);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Page_show_works_with_disabled_buttons_and_rejects_other_pages()
+    {
+        _s.ButtonsEnabled = false;
+        Assert.True(Run(CaptureActions.ShowPage, "timeseries").Ok);
+        Assert.False(Run(CaptureActions.ShowPage, "settings").Ok);
+    }
+
+    [Fact]
+    public void State_page_is_not_a_target_on_other_pages()
+    {
+        _s.Page = "scale";
+        var page = (string?)Handler().BuildState()["page"];
+        Assert.Equal("scale", page);
+        Assert.DoesNotContain(page, CaptureTargets.All);
+    }
+
+    [Fact]
+    public void Hello_lists_page_show()
+        => Assert.Contains(CaptureActions.ShowPage, Handler().Info.Actions);
+
+    [Fact]
     public void Target_is_case_insensitive()
         => Assert.True(Run(CaptureActions.Start, "IAF").Ok);
 

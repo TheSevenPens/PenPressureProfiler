@@ -16,6 +16,7 @@ public sealed class PenPressureActions
     public const string PluginUuid  = "com.thesevenpens.penpressureprofiler";
     public const string CaptureUuid = PluginUuid + ".capture";
     public const string ClearUuid   = PluginUuid + ".clear";
+    public const string PageUuid    = PluginUuid + ".page";
     public const int    DefaultPort = 47820;
     private const string DefaultTarget = "iaf";
 
@@ -34,14 +35,14 @@ public sealed class PenPressureActions
         public string Context { get; } = context;
         public string Target { get; set; } = DefaultTarget;
         /// <summary>What the key shows now, so unchanged state isn't re-sent.</summary>
-        public (bool Connected, bool Capturing, string Target)? Shown { get; set; }
+        public (bool Connected, bool On, string Target)? Shown { get; set; }
     }
 
     private readonly StreamDeckConnection _sd;
     private readonly AppControlClient _app;
     private readonly ConcurrentDictionary<string, Key> _keys = new();
     private readonly SemaphoreSlim _renderLock = new(1, 1);
-    private readonly string? _captureOfflineImage, _clearOfflineImage;
+    private readonly string? _captureOfflineImage, _clearOfflineImage, _pageOfflineImage;
 
     public PenPressureActions(StreamDeckConnection sd, AppControlClient app, string pluginDir)
     {
@@ -49,6 +50,7 @@ public sealed class PenPressureActions
         _app = app;
         _captureOfflineImage = SvgDataUri(Path.Combine(pluginDir, "imgs", "key-capture-offline.svg"));
         _clearOfflineImage   = SvgDataUri(Path.Combine(pluginDir, "imgs", "key-clear-offline.svg"));
+        _pageOfflineImage    = SvgDataUri(Path.Combine(pluginDir, "imgs", "key-page-offline.svg"));
 
         _sd.EventReceived += OnEventAsync;
         _sd.Registered    += () => _sd.GetGlobalSettingsAsync();
@@ -110,7 +112,12 @@ public sealed class PenPressureActions
             return;
         }
 
-        var action = key.Action == CaptureUuid ? "capture.toggle" : "clear";
+        var action = key.Action switch
+        {
+            CaptureUuid => "capture.toggle",
+            PageUuid    => "page.show",
+            _           => "clear",
+        };
         var result = await _app.SendCommandAsync(action, key.Target);
         if (!result.Ok)
         {
@@ -123,7 +130,7 @@ public sealed class PenPressureActions
         {
             await _sd.ShowOkAsync(key.Context);
         }
-        // A capture key repaints when the app broadcasts its new state.
+        // Capture and page keys repaint when the app broadcasts its new state.
     }
 
     private async Task RenderAllAsync()
@@ -137,25 +144,37 @@ public sealed class PenPressureActions
         try
         {
             bool connected = _app.IsConnected;
-            bool capturing = connected && _app.State?["capturing"]?[key.Target] is JsonValue c
-                             && c.TryGetValue<bool>(out var b) && b;
-            var shown = (connected, capturing, key.Target);
+            // "On" = state 1: capture key → its page is capturing; page key → its
+            // page is the one showing (state.page is another name, e.g. "scale",
+            // when the analysis area isn't visible, so no page key lights then).
+            bool on = connected && key.Action switch
+            {
+                CaptureUuid => _app.State?["capturing"]?[key.Target] is JsonValue c && c.TryGetValue<bool>(out var b) && b,
+                PageUuid    => (_app.State?["page"] as JsonValue)?.ToString() == key.Target,
+                _           => false,
+            };
+            var shown = (connected, on, key.Target);
             if (key.Shown == shown) return;
             key.Shown = shown;
 
             var names = Targets.TryGetValue(key.Target, out var n) ? n : (Title: key.Target, Short: key.Target);
-            bool isCapture = key.Action == CaptureUuid;
+            bool twoState = key.Action is CaptureUuid or PageUuid;
 
             if (connected)
             {
                 await _sd.SetImageAsync(key.Context, null);   // back to the manifest images
-                if (isCapture) await _sd.SetStateAsync(key.Context, capturing ? 1 : 0);
+                if (twoState) await _sd.SetStateAsync(key.Context, on ? 1 : 0);
                 await _sd.SetTitleAsync(key.Context, names.Title);
             }
             else
             {
-                if (isCapture) await _sd.SetStateAsync(key.Context, 0);
-                await _sd.SetImageAsync(key.Context, isCapture ? _captureOfflineImage : _clearOfflineImage);
+                if (twoState) await _sd.SetStateAsync(key.Context, 0);
+                await _sd.SetImageAsync(key.Context, key.Action switch
+                {
+                    CaptureUuid => _captureOfflineImage,
+                    PageUuid    => _pageOfflineImage,
+                    _           => _clearOfflineImage,
+                });
                 await _sd.SetTitleAsync(key.Context, names.Short + "\noffline");
             }
         }
@@ -172,7 +191,7 @@ public sealed class PenPressureActions
             ["version"]   = (string?)_app.Hello?["version"],
         });
 
-    private static bool IsOurs(string? action) => action is CaptureUuid or ClearUuid;
+    private static bool IsOurs(string? action) => action is CaptureUuid or ClearUuid or PageUuid;
 
     private static string ReadTarget(JsonObject settings, out bool wasSet)
     {

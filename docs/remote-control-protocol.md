@@ -42,7 +42,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 
 ```json
 {"type": "hello", "protocol": 1, "app": "PenPressureProfiler", "version": "1.27.0",
- "actions": ["capture.toggle", "capture.start", "capture.stop", "clear"],
+ "actions": ["capture.toggle", "capture.start", "capture.stop", "clear", "page.show"],
  "targets": ["iaf", "max", "response", "timeseries"]}
 
 {"type": "result", "id": "17", "ok": true}
@@ -67,6 +67,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 | `capture.start`  | Start capture (no-op if already capturing there). |
 | `capture.stop`   | Stop capture (no-op if not capturing). |
 | `clear`          | The page's Clear: accumulator buckets on iaf / max, all captures on response / time series. |
+| `page.show`      | Just switch to the target page (shows the analysis area if another page such as settings is open). |
 
 Targets: `iaf`, `max`, `response`, `timeseries`. **Every command targets a
 page.** If that page isn't showing, the app switches to it first, then acts,
@@ -74,7 +75,9 @@ exactly like pressing the page's button (or the Space / Delete shortcuts). A
 disabled button gives `ok: false`.
 
 `state.page` is the visible page: one of the targets, or `scale`, `tablet`,
-`about`, `settings`.
+`about`, `settings`. So `state.page` equals a target only while that capture
+page is really showing; a "page" key comparing the two never lights on the
+other pages.
 
 ### How `capturing` maps to the app
 
