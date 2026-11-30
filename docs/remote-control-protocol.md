@@ -74,12 +74,13 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 | `capture.stop`   | Stop capture (no-op if not capturing). |
 | `clear`          | The page's Clear: accumulator buckets on iaf / max, all captures on response / time series. |
 | `page.show`      | Just switch to the target page (shows the analysis area if another page such as settings is open). |
-| `range.center.increase` / `range.center.decrease` | iaf / max only. Move the accumulator range's center one step (0.5 gf on iaf, 25 gf on max; limits 0–30 / 0–1000 gf), like the Center spinner's arrows. **Clears that page's accumulated buckets** (all bucket sizes), exactly like changing it in the app. |
+| `range.center.increase` / `range.center.decrease` | iaf / max only. **`target` is optional here**: omit it (or send `"current"`) to act on whichever of iaf / max is showing, without switching pages; if neither is showing the command fails (`ok: false`). With an explicit target it switches to that page first, like other commands. Move the accumulator range's center one step (0.5 gf on iaf, 25 gf on max; limits 0–30 / 0–1000 gf), like the Center spinner's arrows. **Clears that page's accumulated buckets** (all bucket sizes), exactly like changing it in the app. |
 | `range.width.increase` / `range.width.decrease` | Same for the width (1 gf on iaf, 50 gf on max; limits 1–30 / 50–1000 gf). **Clears that page's buckets.** |
-| `bucket.increase` / `bucket.decrease` | iaf / max only. Select the next larger / smaller bucket size in the picker (iaf 0.1, 0.2, 0.25, 0.5, 1 gf; max 5, 10, 25, 50, 100, 200 gf). **Keeps the data**: every bucket size is accumulated at once. |
+| `bucket.increase` / `bucket.decrease` | iaf / max only; `target` optional, as for center. Select the next larger / smaller bucket size in the picker (iaf 0.1, 0.2, 0.25, 0.5, 1 gf; max 5, 10, 25, 50, 100, 200 gf). **Keeps the data**: every bucket size is accumulated at once. |
 
 Targets: `iaf`, `max`, `response`, `timeseries`. **Every command targets a
-page.** If that page isn't showing, the app switches to it first, then acts,
+page** (the accumulator-setting commands may instead act on the visible iaf /
+max page, see above). If that page isn't showing, the app switches to it first, then acts,
 exactly like pressing the page's button (or the Space / Delete shortcuts). A
 disabled button gives `ok: false`.
 

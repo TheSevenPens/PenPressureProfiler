@@ -17,6 +17,10 @@ public static class CaptureTargets
     public const string TimeSeries = "timeseries";
 
     public static readonly IReadOnlyList<string> All = [Iaf, Max, Response, TimeSeries];
+
+    /// <summary>For accumulator-setting actions only: the visible iaf / max page
+    /// (same as omitting the target).</summary>
+    public const string Current = "current";
 }
 
 /// <summary>Protocol "action" values.</summary>
@@ -133,13 +137,24 @@ public sealed class CaptureControlHandler : IControlHandler
         if (!CaptureActions.All.Contains(action))
             return ControlResult.Fail($"Unknown action \"{action}\". Expected one of: {string.Join(", ", CaptureActions.All)}.");
 
+        var adjust = CaptureActions.AccumulatorAdjustment(action);
         var target = command.Target?.ToLowerInvariant();
+
+        // Accumulator settings may omit the target (or say "current"): they then
+        // act on whichever of iaf / max is showing, and never switch pages.
+        if (adjust is not null && target is null or CaptureTargets.Current)
+        {
+            var page = _surface.CurrentPage;
+            if (page is not (CaptureTargets.Iaf or CaptureTargets.Max))
+                return ControlResult.Fail($"\"{action}\" needs the iaf or max page to be showing (the {page} page is).");
+            target = page;
+        }
+
         if (target is null)
             return ControlResult.Fail($"Missing \"target\". Expected one of: {string.Join(", ", CaptureTargets.All)}.");
         if (!CaptureTargets.All.Contains(target))
             return ControlResult.Fail($"Unknown target \"{command.Target}\". Expected one of: {string.Join(", ", CaptureTargets.All)}.");
 
-        var adjust = CaptureActions.AccumulatorAdjustment(action);
         if (adjust is not null && target is not (CaptureTargets.Iaf or CaptureTargets.Max))
             return ControlResult.Fail($"\"{action}\" applies only to the iaf and max pages.");
 

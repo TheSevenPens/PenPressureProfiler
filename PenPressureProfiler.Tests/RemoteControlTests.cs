@@ -313,6 +313,42 @@ public class CaptureControlHandlerTests
         Assert.Empty(_s.Adjustments);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("current")]
+    [InlineData("CURRENT")]
+    public void Accumulator_adjust_without_target_acts_on_the_visible_page(string? target)
+    {
+        _s.Page = "max";
+        Assert.True(Run(CaptureActions.WidthUp, target).Ok);
+        Assert.Equal([(AccumulatorSetting.Width, +1, "max")], _s.Adjustments);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Theory]
+    [InlineData("response")]
+    [InlineData("settings")]
+    public void Accumulator_adjust_without_target_fails_off_iaf_and_max_without_navigating(string page)
+    {
+        _s.Page = page;
+        var r = Run(CaptureActions.CenterUp, null);
+        Assert.False(r.Ok);
+        Assert.Contains("needs the iaf or max page", r.Error);
+        Assert.Equal(0, _s.Navigations);
+        Assert.Empty(_s.Adjustments);
+    }
+
+    [Theory]
+    [InlineData(CaptureActions.Clear)]
+    [InlineData(CaptureActions.Toggle)]
+    [InlineData(CaptureActions.ShowPage)]
+    public void Other_actions_still_need_a_real_target(string action)
+    {
+        _s.Page = "iaf";
+        Assert.False(Run(action, null).Ok);
+        Assert.False(Run(action, "current").Ok);
+    }
+
     [Fact]
     public void Accumulator_adjust_reports_limits()
     {
