@@ -15,6 +15,8 @@ same client code. Only the action and target names are app-specific.
   saved in `%LOCALAPPDATA%\PenPressureProfiler\settings.json`
   (`remoteControlEnabled`, `remoteControlPort`).
 - No admin rights needed: it uses a plain TCP listener, not http.sys.
+- The same section has an **Install Stream Deck plugin** button (see
+  [streamdeck-plugin/README.md](../streamdeck-plugin/README.md)).
 - Requests whose `Host` isn't `localhost` / a loopback address, or which carry
   a non-localhost `Origin` header (that is, sent by a web page in a browser),
   are refused with 403. A website can't drive the app.

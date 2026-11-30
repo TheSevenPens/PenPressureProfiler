@@ -1,0 +1,48 @@
+<Project>
+  <!--
+    Bundles the Stream Deck plugin (..\streamdeck-plugin) with the app: publishes
+    the plugin exe, zips the .sdPlugin folder into
+    com.thesevenpens.penpressureprofiler.streamDeckPlugin and copies that next to
+    PenPressureProfiler.exe (build and publish output). Settings → "Install
+    Stream Deck plugin" opens it with Stream Deck.
+
+    Incremental: only re-runs when plugin sources or .sdPlugin files change
+    (the publish takes ~20 s). Skip it with -p:BuildStreamDeckPlugin=false.
+  -->
+  <PropertyGroup>
+    <BuildStreamDeckPlugin Condition="'$(BuildStreamDeckPlugin)' == ''">true</BuildStreamDeckPlugin>
+    <BuildStreamDeckPlugin Condition="'$(DesignTimeBuild)' == 'true'">false</BuildStreamDeckPlugin>
+    <StreamDeckPluginRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'streamdeck-plugin'))</StreamDeckPluginRoot>
+    <StreamDeckPluginName>com.thesevenpens.penpressureprofiler</StreamDeckPluginName>
+    <StreamDeckPluginFile>$(StreamDeckPluginName).streamDeckPlugin</StreamDeckPluginFile>
+    <StreamDeckStageDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'streamdeck', 'stage'))</StreamDeckStageDir>
+    <!-- BaseIntermediateOutputPath (obj\): IntermediateOutputPath isn't defined yet here. -->
+    <StreamDeckPackage>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'streamdeck', '$(StreamDeckPluginFile)'))</StreamDeckPackage>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(BuildStreamDeckPlugin)' == 'true'">
+    <StreamDeckPluginSource Include="$(StreamDeckPluginRoot)src\**\*.cs;$(StreamDeckPluginRoot)src\*.csproj"
+                            Exclude="$(StreamDeckPluginRoot)src\bin\**;$(StreamDeckPluginRoot)src\obj\**" />
+    <StreamDeckPluginStatic Include="$(StreamDeckPluginRoot)$(StreamDeckPluginName).sdPlugin\**\*"
+                            Exclude="$(StreamDeckPluginRoot)$(StreamDeckPluginName).sdPlugin\bin\**" />
+  </ItemGroup>
+
+  <Target Name="PackageStreamDeckPlugin"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(BuildStreamDeckPlugin)' == 'true'"
+          Inputs="@(StreamDeckPluginSource);@(StreamDeckPluginStatic);$(MSBuildThisFileFullPath)"
+          Outputs="$(StreamDeckPackage)">
+    <RemoveDir Directories="$(StreamDeckStageDir)" />
+    <Copy SourceFiles="@(StreamDeckPluginStatic)"
+          DestinationFiles="@(StreamDeckPluginStatic->'$(StreamDeckStageDir)$(StreamDeckPluginName).sdPlugin\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Exec Command="dotnet publish &quot;$(StreamDeckPluginRoot)src\PenPressureProfiler.StreamDeck.csproj&quot; -c Release -nologo -v:q -o &quot;$(StreamDeckStageDir)$(StreamDeckPluginName).sdPlugin\bin&quot;" />
+    <!-- The zip's root holds the .sdPlugin folder, as Stream Deck expects. -->
+    <ZipDirectory SourceDirectory="$(StreamDeckStageDir)" DestinationFile="$(StreamDeckPackage)" Overwrite="true" />
+  </Target>
+
+  <!-- Outside the target so it is present whether or not the target was up to date. -->
+  <ItemGroup Condition="'$(BuildStreamDeckPlugin)' == 'true'">
+    <None Include="$(StreamDeckPackage)" Link="$(StreamDeckPluginFile)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

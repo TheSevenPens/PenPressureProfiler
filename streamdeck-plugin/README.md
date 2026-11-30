@@ -27,7 +27,23 @@ capture, so a Response and a Time Series Capture key light up together.
 remote control** in the app, set the same port in any key's settings (it's
 shared by all keys).
 
-## Build and install
+## Install from the app (easiest)
+
+In PenPressureProfiler: **Settings → stream deck / remote control → Install
+Stream Deck plugin**. The app ships the plugin next to its exe as
+`com.thesevenpens.penpressureprofiler.streamDeckPlugin` and opens it; Stream
+Deck installs it (or updates an older version) itself, without restarting.
+The line next to the button shows "Not installed", "Installed (1.1.0)",
+"Update available: …" or "Stream Deck not found". When the installed version
+matches, the button is disabled: Stream Deck ignores a package whose version is
+already installed, so **bump `Version` in `manifest.json` (and the csproj)
+whenever the plugin changes**.
+
+The package is built by `PenPressureProfiler/StreamDeckPlugin.targets` during
+the app build (only when plugin files changed; skip with
+`-p:BuildStreamDeckPlugin=false`) and is included in `dotnet publish` output.
+
+## Build and install from source (development)
 
 Needs only the .NET SDK (11). No Node.js.
 

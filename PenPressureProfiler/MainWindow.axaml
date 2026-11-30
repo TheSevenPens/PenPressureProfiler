@@ -740,6 +740,14 @@
                         <TextBlock x:Name="txt_remote_status" FontSize="15" TextWrapping="Wrap"/>
                         <TextBlock Classes="zune-label" TextWrapping="Wrap"
                                    Text="Listens on localhost only. Lets programs on this PC, such as the PenPressureProfiler Stream Deck plugin, start/stop capture and clear on the iaf, max, response and time series pages, switching to that page first."/>
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
+                            <Button x:Name="btn_streamdeck_install"
+                                    Content="Install Stream Deck plugin"
+                                    Click="btn_streamdeck_install_Click"
+                                    ToolTip.Tip="Opens the plugin bundled with this app in Stream Deck, which installs or updates it."/>
+                            <TextBlock x:Name="txt_streamdeck_plugin" FontSize="15"
+                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </StackPanel>
                     </StackPanel>
 
                 </StackPanel>

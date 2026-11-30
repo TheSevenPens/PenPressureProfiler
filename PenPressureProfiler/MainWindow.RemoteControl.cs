@@ -87,6 +87,7 @@ public partial class MainWindow : ICaptureSurface
         num_remote_port.Value = _userSettings.EffectiveRemoteControlPort;
         _suppressRemoteSettings = false;
 
+        RefreshStreamDeckPluginStatus();
         _ = RestartRemoteControlAsync();
     }
 
@@ -153,6 +154,52 @@ public partial class MainWindow : ICaptureSurface
         });
         _remotePortDebounce.Stop();
         _remotePortDebounce.Start();
+    }
+
+    // ── Stream Deck plugin install ───────────────────────────────────────────
+
+    private readonly StreamDeckPluginInstaller _pluginInstaller = StreamDeckPluginInstaller.ForThisApp();
+    private DispatcherTimer? _pluginStatusPoll;
+    private int _pluginStatusPollsLeft;
+
+    /// <summary>Refreshes the plugin status line and button (cheap: two small
+    /// file reads). Called when the Settings page is shown and while waiting
+    /// for Stream Deck after Install.</summary>
+    private void RefreshStreamDeckPluginStatus(string? error = null)
+    {
+        if (txt_streamdeck_plugin is null) return;
+        var info = _pluginInstaller.Check();
+        btn_streamdeck_install.Content   = info.ButtonText;
+        btn_streamdeck_install.IsEnabled = info.CanInstall;
+        txt_streamdeck_plugin.Text = error ?? info.Description;
+        if (error is not null) txt_streamdeck_plugin.Foreground = DotError;
+        else txt_streamdeck_plugin.ClearValue(TextBlock.ForegroundProperty);
+    }
+
+    private void btn_streamdeck_install_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_pluginInstaller.OpenBundle() is { } error)
+        {
+            RefreshStreamDeckPluginStatus(error);
+            return;
+        }
+        txt_streamdeck_plugin.ClearValue(TextBlock.ForegroundProperty);
+        txt_streamdeck_plugin.Text = "Opened in Stream Deck. Confirm there if it asks…";
+
+        // Stream Deck installs asynchronously (and may ask first): re-check
+        // every 2 s for a minute so the status catches up on its own.
+        _pluginStatusPollsLeft = 30;
+        _pluginStatusPoll ??= new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) =>
+        {
+            if (--_pluginStatusPollsLeft <= 0) _pluginStatusPoll!.Stop();
+            var info = _pluginInstaller.Check();
+            if (info.Status is StreamDeckPluginStatus.UpToDate or StreamDeckPluginStatus.InstalledNewer || _pluginStatusPollsLeft <= 0)
+            {
+                _pluginStatusPoll!.Stop();
+                RefreshStreamDeckPluginStatus();
+            }
+        });
+        _pluginStatusPoll.Start();
     }
 
     private void ApplyRemotePort()

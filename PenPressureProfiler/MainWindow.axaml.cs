@@ -695,6 +695,7 @@ public partial class MainWindow : Window
         page_tablet.IsVisible   = i == TabletPageIndex;
         page_about.IsVisible    = i == AboutPageIndex;
         page_settings.IsVisible = i == SettingsPageIndex;
+        if (i == SettingsPageIndex) RefreshStreamDeckPluginStatus();
 
         // Visiting scale/tablet leaves the analysis mode as it was.
         if (_viewModeReady && i < PivotModes.Length)
