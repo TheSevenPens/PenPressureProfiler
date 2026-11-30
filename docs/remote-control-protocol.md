@@ -1,0 +1,106 @@
+# Remote control protocol (Stream Deck)
+
+PenPressureProfiler runs a small control server on **localhost** so other
+programs on the same PC, mainly the Stream Deck plugin in
+[`streamdeck-plugin/`](../streamdeck-plugin/), can start/stop capture and clear
+data. The protocol is generic: any app can host the same server and reuse the
+same client code. Only the action and target names are app-specific.
+
+## Server
+
+- Listens on `127.0.0.1` and `[::1]` only, port **47820** by default.
+- **Settings → stream deck / remote control** has an on/off switch (on by
+  default), the port, and a status line ("Listening on localhost:47820", or
+  why it couldn't start, e.g. port in use). Changes apply immediately and are
+  saved in `%LOCALAPPDATA%\PenPressureProfiler\settings.json`
+  (`remoteControlEnabled`, `remoteControlPort`).
+- No admin rights needed: it uses a plain TCP listener, not http.sys.
+- Requests whose `Host` isn't `localhost` / a loopback address, or which carry
+  a non-localhost `Origin` header (that is, sent by a web page in a browser),
+  are refused with 403. A website can't drive the app.
+
+| Endpoint            | Method | What it does |
+|---------------------|--------|--------------|
+| `/ws`               | GET    | WebSocket. Pushes `hello` + `state` on connect, then `state` on every change; accepts `command` and `getState`. |
+| `/api`              | GET    | The `hello` message. |
+| `/api/state`        | GET    | The current `state` message. |
+| `/api/command`      | POST   | Body = a `command` message. Replies with a `result`: HTTP 200 if `ok`, 409 if the command failed, 400 if the message was malformed. |
+
+All messages are single JSON objects (UTF-8, one per WebSocket text frame).
+
+## Client → server
+
+```json
+{"type": "command", "id": "17", "action": "capture.toggle", "target": "iaf"}
+{"type": "getState", "id": "18"}
+```
+
+- `type` is optional and defaults to `"command"` (handy for `curl`).
+- `id` is optional (string or number) and is echoed in the `result`.
+
+## Server → client
+
+```json
+{"type": "hello", "protocol": 1, "app": "PenPressureProfiler", "version": "1.27.0",
+ "actions": ["capture.toggle", "capture.start", "capture.stop", "clear"],
+ "targets": ["iaf", "max", "response", "timeseries"]}
+
+{"type": "result", "id": "17", "ok": true}
+{"type": "result", "id": "19", "ok": false, "error": "Unknown target \"foo\". Expected one of: iaf, max, response, timeseries."}
+
+{"type": "state", "page": "iaf",
+ "capturing": {"iaf": true, "max": false, "response": false, "timeseries": false}}
+```
+
+- `hello` is sent once per WebSocket connection. `protocol` changes only for
+  incompatible changes.
+- `result` answers every command (or a malformed message, with `ok: false`).
+- `state` is sent on connect, after `getState`, and whenever it changes (from
+  any source: mouse, keyboard shortcut or remote). Identical states aren't
+  repeated. Apart from `type`, its fields are app-defined.
+
+## PenPressureProfiler actions and targets
+
+| action           | effect |
+|------------------|--------|
+| `capture.toggle` | Start capture on the target page if it isn't capturing there, otherwise stop it. |
+| `capture.start`  | Start capture (no-op if already capturing there). |
+| `capture.stop`   | Stop capture (no-op if not capturing). |
+| `clear`          | The page's Clear: accumulator buckets on iaf / max, all captures on response / time series. |
+
+Targets: `iaf`, `max`, `response`, `timeseries`. **Every command targets a
+page.** If that page isn't showing, the app switches to it first, then acts,
+exactly like pressing the page's button (or the Space / Delete shortcuts). A
+disabled button gives `ok: false`.
+
+`state.page` is the visible page: one of the targets, or `scale`, `tablet`,
+`about`, `settings`.
+
+### How `capturing` maps to the app
+
+Capture isn't independent per page, and `capturing` reflects that:
+
+- **iaf / max** share the accumulator. It accumulates into whichever of the two
+  is showing, and leaving both pages stops it. So at most one of `iaf` / `max`
+  is true. Toggling `iaf` while `max` is accumulating switches to iaf and
+  leaves it capturing there (the command reads "was iaf capturing?" before it
+  navigates).
+- **response / time series** share one stability capture, so `response` and
+  `timeseries` are always equal. It keeps running if you switch to iaf / max.
+
+## Trying it
+
+```powershell
+Invoke-RestMethod http://localhost:47820/api/state
+Invoke-RestMethod -Method Post http://localhost:47820/api/command -ContentType application/json -Body '{"action":"capture.toggle","target":"iaf"}'
+```
+
+## Reusing it in another app
+
+Copy `PenPressureProfiler/RemoteControl/ControlProtocol.cs`,
+`IControlHandler.cs` and `ControlServer.cs` (no app dependencies; change the
+namespace), implement `IControlHandler` (see `CaptureControlHandler.cs` for an
+example that marshals onto the UI thread), and start a `ControlServer`. On the
+Stream Deck side, `streamdeck-plugin/src/StreamDeck/` and
+`streamdeck-plugin/src/AppLink/` are reusable as they are; only
+`src/Actions/` is app-specific.

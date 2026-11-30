@@ -722,6 +722,26 @@
                                TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
                                Text="Shortcuts work only on the iaf, max, response and time series pages, and are ignored while typing in a text field or using an open drop-down or menu."/>
 
+                    <!-- Localhost control server for the Stream Deck plugin
+                         (MainWindow.RemoteControl.cs, docs/remote-control-protocol.md). -->
+                    <TextBlock Classes="zune-section" Text="stream deck / remote control"/>
+                    <StackPanel Spacing="8" HorizontalAlignment="Left" MaxWidth="560">
+                        <CheckBox x:Name="chk_remote_enabled"
+                                  Content="Allow remote control from this PC"
+                                  IsCheckedChanged="chk_remote_enabled_Changed"/>
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock Classes="zune-label" Text="port" VerticalAlignment="Center"/>
+                            <NumericUpDown x:Name="num_remote_port"
+                                           Minimum="1024" Maximum="65535" Increment="1"
+                                           FormatString="0" Width="140"
+                                           ValueChanged="num_remote_port_Changed"
+                                           ToolTip.Tip="Default 47820. Change it only if another program uses that port, and set the same port in the Stream Deck plugin."/>
+                        </StackPanel>
+                        <TextBlock x:Name="txt_remote_status" FontSize="15" TextWrapping="Wrap"/>
+                        <TextBlock Classes="zune-label" TextWrapping="Wrap"
+                                   Text="Listens on localhost only. Lets programs on this PC, such as the PenPressureProfiler Stream Deck plugin, start/stop capture and clear on the iaf, max, response and time series pages, switching to that page first."/>
+                    </StackPanel>
+
                 </StackPanel>
             </ScrollViewer>
 

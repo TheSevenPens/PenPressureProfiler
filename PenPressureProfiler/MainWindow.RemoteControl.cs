@@ -1,0 +1,167 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using System.Reflection;
+using PenPressureProfiler.RemoteControl;
+
+namespace PenPressureProfiler;
+
+// Remote control (Stream Deck): hosts the localhost ControlServer, exposes the
+// capture pages to it through ICaptureSurface, and owns the Settings-page
+// controls for it. The generic server and protocol live in RemoteControl/.
+public partial class MainWindow : ICaptureSurface
+{
+    private ControlServer? _controlServer;
+    private CaptureControlHandler? _controlHandler;
+    private bool _suppressRemoteSettings;
+    private DispatcherTimer? _remotePortDebounce;
+
+    // Pivot index → page name reported to clients. The first four match
+    // CaptureTargets and PivotModes.
+    private static readonly string[] PivotPageNames =
+        [CaptureTargets.Iaf, CaptureTargets.Max, CaptureTargets.Response, CaptureTargets.TimeSeries,
+         "scale", "tablet", "about", "settings"];
+
+    // ── ICaptureSurface ──────────────────────────────────────────────────────
+
+    public event EventHandler? StateChanged;
+
+    /// <summary>Tells remote clients that capture state or the page changed.</summary>
+    private void RaiseRemoteStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
+
+    string ICaptureSurface.CurrentPage
+    {
+        get
+        {
+            var i = pivot_nav.SelectedIndex;
+            return i >= 0 && i < PivotPageNames.Length ? PivotPageNames[i] : "unknown";
+        }
+    }
+
+    bool ICaptureSurface.IsCapturing(string target) => target switch
+    {
+        // The accumulator is shared by iaf / max and accumulates into the
+        // measure that's showing (leaving both pages stops it).
+        CaptureTargets.Iaf        => _accumulatorEnabled && _accumulatorController.Target == AccumTarget.Iaf,
+        CaptureTargets.Max        => _accumulatorEnabled && _accumulatorController.Target == AccumTarget.MaxPressure,
+        // One stability capture feeds both response and time series.
+        CaptureTargets.Response   => _stabilityEnabled,
+        CaptureTargets.TimeSeries => _stabilityEnabled,
+        _                         => false,
+    };
+
+    void ICaptureSurface.ShowPage(string target)
+    {
+        var i = Array.IndexOf(PivotPageNames, target);
+        if (i >= 0 && i < PivotModes.Length) pivot_nav.SelectedIndex = i;
+    }
+
+    // Same buttons and enabled check as the Space / Delete hotkeys.
+    bool ICaptureSurface.PressCaptureToggle() => PressCaptureButton(ActiveCaptureButtons()?.Toggle);
+    bool ICaptureSurface.PressClear()         => PressCaptureButton(ActiveCaptureButtons()?.Clear);
+
+    private static bool PressCaptureButton((Button Button, Action<object?, RoutedEventArgs> Click)? b)
+    {
+        if (b is not { } x || !x.Button.IsEffectivelyEnabled) return false;
+        x.Click(x.Button, new RoutedEventArgs());
+        return true;
+    }
+
+    private sealed class AvaloniaUiInvoker : IUiInvoker
+    {
+        public Task<T> InvokeAsync<T>(Func<T> work) => Dispatcher.UIThread.InvokeAsync(work).GetTask();
+    }
+
+    // ── Server lifetime ──────────────────────────────────────────────────────
+
+    /// <summary>Called once from OnOpened: fills the settings controls and
+    /// starts the server if enabled.</summary>
+    private void InitRemoteControl()
+    {
+        var version = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0";
+        _controlHandler = new CaptureControlHandler(this, new AvaloniaUiInvoker(), "PenPressureProfiler", version);
+
+        _suppressRemoteSettings = true;
+        chk_remote_enabled.IsChecked = _userSettings.RemoteControlEnabled ?? true;
+        num_remote_port.Value = _userSettings.EffectiveRemoteControlPort;
+        _suppressRemoteSettings = false;
+
+        _ = RestartRemoteControlAsync();
+    }
+
+    private async Task RestartRemoteControlAsync()
+    {
+        if (_controlServer is { } old)
+        {
+            _controlServer = null;
+            await old.StopAsync();
+        }
+
+        if (_controlHandler is not null && (_userSettings.RemoteControlEnabled ?? true))
+        {
+            var server = new ControlServer(_controlHandler, _userSettings.EffectiveRemoteControlPort);
+            server.Start();   // never throws; failure shows in the status line
+            _controlServer = server;
+        }
+        UpdateRemoteStatus();
+    }
+
+    private async Task StopRemoteControlAsync()
+    {
+        if (_controlServer is { } s)
+        {
+            _controlServer = null;
+            await s.StopAsync();
+        }
+    }
+
+    private void UpdateRemoteStatus()
+    {
+        if (txt_remote_status is null) return;
+        txt_remote_status.Text = _controlServer switch
+        {
+            null => "Off",
+            { Status: ControlServerStatus.Listening } s => $"Listening on localhost:{s.Port}",
+            { Status: ControlServerStatus.Failed } s    => s.Error ?? "Couldn't start.",
+            _ => "Stopped",
+        };
+        if (_controlServer?.Status == ControlServerStatus.Failed) txt_remote_status.Foreground = DotError;
+        else txt_remote_status.ClearValue(TextBlock.ForegroundProperty);
+    }
+
+    // ── Settings controls ────────────────────────────────────────────────────
+
+    private void chk_remote_enabled_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressRemoteSettings) return;
+        bool on = chk_remote_enabled.IsChecked == true;
+        if ((_userSettings.RemoteControlEnabled ?? true) == on) return;
+        _userSettings.RemoteControlEnabled = on;
+        _userSettings.Save();
+        _ = RestartRemoteControlAsync();
+    }
+
+    private void num_remote_port_Changed(object? sender, NumericUpDownValueChangedEventArgs e)
+    {
+        if (_suppressRemoteSettings) return;
+        // Wait for typing to settle so "47821" doesn't try ports 4, 47, 478…
+        _remotePortDebounce ??= new DispatcherTimer(TimeSpan.FromMilliseconds(800), DispatcherPriority.Normal, (_, _) =>
+        {
+            _remotePortDebounce!.Stop();
+            ApplyRemotePort();
+        });
+        _remotePortDebounce.Stop();
+        _remotePortDebounce.Start();
+    }
+
+    private void ApplyRemotePort()
+    {
+        if (num_remote_port.Value is not { } v || v < 1024 || v > 65535) return;
+        int port = (int)v;
+        if (port == _userSettings.EffectiveRemoteControlPort) return;
+        _userSettings.RemoteControlPort = port;
+        _userSettings.Save();
+        _ = RestartRemoteControlAsync();
+    }
+}

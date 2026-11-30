@@ -1,0 +1,7 @@
+# Build output
+src/bin/
+src/obj/
+# Published plugin exe (built by install.ps1 / dotnet publish)
+*.sdPlugin/bin/
+dist/
+*.streamDeckPlugin

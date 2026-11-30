@@ -317,6 +317,10 @@ public partial class MainWindow : Window
         StartScaleHealthTimer();
 
         UpdateScaleDot();
+
+        // Stream Deck / remote control (localhost). After _viewModeReady so
+        // commands can switch pages.
+        InitRemoteControl();
     }
 
     private void OnLoaded(object? sender, RoutedEventArgs e)
@@ -333,6 +337,7 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        _ = StopRemoteControlAsync();
         _penManager.Dispose();
         _scaleManager.Dispose();
         _sessionLogger.Dispose();
@@ -697,6 +702,7 @@ public partial class MainWindow : Window
             if (PivotModes[i].Target is { } target) SetAccumTarget(target);
             SetViewMode(PivotModes[i].Mode);
         }
+        RaiseRemoteStateChanged();
     }
 
     // ── Settings: theme ──────────────────────────────────────────────────────
@@ -1437,6 +1443,7 @@ public partial class MainWindow : Window
         capture_status.SetValue(ToolTip.TipProperty, any
             ? "Capturing" + (_accumulatorEnabled ? " (accumulator)" : "") + (_stabilityEnabled ? " (auto-capture)" : "")
             : "Not capturing. Press Space or Start to begin.");
+        RaiseRemoteStateChanged();
     }
 
     private static void SetCaptureButtonState(Button button, bool running)

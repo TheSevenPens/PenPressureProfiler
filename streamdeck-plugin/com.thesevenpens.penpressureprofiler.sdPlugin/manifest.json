@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.thesevenpens.penpressureprofiler",
+  "Name": "PenPressureProfiler",
+  "Version": "1.0.0.0",
+  "Author": "TheSevenPens",
+  "Description": "Start/stop capture and clear on PenPressureProfiler's iaf, max, response and time series pages.",
+  "URL": "https://github.com/TheSevenPens/PenPressureProfiler",
+  "Category": "PenPressureProfiler",
+  "CategoryIcon": "imgs/category",
+  "Icon": "imgs/plugin",
+  "CodePathWin": "bin/PenPressureProfiler.StreamDeck.exe",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.4" },
+  "OS": [{ "Platform": "windows", "MinimumVersion": "10" }],
+  "Actions": [
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.capture",
+      "Name": "Capture",
+      "Tooltip": "Start / stop capture on a PenPressureProfiler page (switches to that page).",
+      "Icon": "imgs/action-capture",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-capture-idle", "TitleAlignment": "bottom", "FontSize": 12 },
+        { "Image": "imgs/key-capture-rec",  "TitleAlignment": "bottom", "FontSize": 12 }
+      ]
+    },
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.clear",
+      "Name": "Clear",
+      "Tooltip": "Clear a PenPressureProfiler page's data (switches to that page).",
+      "Icon": "imgs/action-clear",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-clear", "TitleAlignment": "bottom", "FontSize": 12 }
+      ]
+    }
+  ]
+}
