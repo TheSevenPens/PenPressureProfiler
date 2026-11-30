@@ -80,6 +80,7 @@ Extract the zip and run `PenPressureProfiler.exe`. No installer needed.
 | [UI map](docs/UI_MAP.md) | Labeled layout of every named control |
 | [Testing](docs/TESTING.md) | What's covered, what isn't, smoke checklist |
 | [WinPenKit surface](docs/WINPENKIT.md) | The vendored input library's API as we use it |
+| [Remote control protocol](docs/remote-control-protocol.md) | Localhost API used by the [Stream Deck plugin](streamdeck-plugin/README.md) |
 
 ---
 

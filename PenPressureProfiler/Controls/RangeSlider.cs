@@ -179,10 +179,19 @@ public sealed class RangeSlider : Control
         base.OnPointerWheelChanged(e);
         bool lower = NearestIsLower(e.GetPosition(this));
         double mult = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 5 : 1;
-        double delta = Step * mult * (e.Delta.Y >= 0 ? 1 : -1);
-        var before = (LowerValue, UpperValue);
-        MoveTo(lower, (lower ? LowerValue : UpperValue) + delta);
-        if (before != (LowerValue, UpperValue)) RangeCommitted?.Invoke(this, EventArgs.Empty);
+        Nudge(lower, mult * (e.Delta.Y >= 0 ? 1 : -1));
         e.Handled = true;
+    }
+
+    /// <summary>Moves one handle by <paramref name="steps"/> × <see cref="Step"/>
+    /// (clamped, keeping the gap) and commits like a drag release. Used by the
+    /// mouse wheel and remote control. Returns false if nothing moved (at a limit).</summary>
+    public bool Nudge(bool lower, double steps)
+    {
+        var before = (LowerValue, UpperValue);
+        MoveTo(lower, (lower ? LowerValue : UpperValue) + Step * steps);
+        if (before == (LowerValue, UpperValue)) return false;
+        RangeCommitted?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 }

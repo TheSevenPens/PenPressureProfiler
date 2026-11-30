@@ -317,6 +317,10 @@ public partial class MainWindow : Window
         StartScaleHealthTimer();
 
         UpdateScaleDot();
+
+        // Stream Deck / remote control (localhost). After _viewModeReady so
+        // commands can switch pages.
+        InitRemoteControl();
     }
 
     private void OnLoaded(object? sender, RoutedEventArgs e)
@@ -333,6 +337,7 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        _ = StopRemoteControlAsync();
         _penManager.Dispose();
         _scaleManager.Dispose();
         _sessionLogger.Dispose();
@@ -690,6 +695,7 @@ public partial class MainWindow : Window
         page_tablet.IsVisible   = i == TabletPageIndex;
         page_about.IsVisible    = i == AboutPageIndex;
         page_settings.IsVisible = i == SettingsPageIndex;
+        if (i == SettingsPageIndex) RefreshStreamDeckPluginStatus();
 
         // Visiting scale/tablet leaves the analysis mode as it was.
         if (_viewModeReady && i < PivotModes.Length)
@@ -697,6 +703,7 @@ public partial class MainWindow : Window
             if (PivotModes[i].Target is { } target) SetAccumTarget(target);
             SetViewMode(PivotModes[i].Mode);
         }
+        RaiseRemoteStateChanged();
     }
 
     // ── Settings: theme ──────────────────────────────────────────────────────
@@ -1437,6 +1444,7 @@ public partial class MainWindow : Window
         capture_status.SetValue(ToolTip.TipProperty, any
             ? "Capturing" + (_accumulatorEnabled ? " (accumulator)" : "") + (_stabilityEnabled ? " (auto-capture)" : "")
             : "Not capturing. Press Space or Start to begin.");
+        RaiseRemoteStateChanged();
     }
 
     private static void SetCaptureButtonState(Button button, bool running)
@@ -1909,6 +1917,7 @@ public partial class MainWindow : Window
                       && Math.Abs(max - _accumulatorController.MaxGf) < 1e-9;
         if (rangeSame) _accumulatorController.SetWidth(width);
         else           _accumulatorController.Configure(min, max, width);
+        RaiseRemoteStateChanged();   // remote keys show range / bucket
 
         if (!_accumReady) return;   // plots not initialised yet (early OnOpened)
         InitializeAccumulatorPlot();   // reset axis range to the new bounds
@@ -2337,6 +2346,7 @@ public partial class MainWindow : Window
             SyncAccumRangeSlider();
             PopulateAccumBucketPicker(_accumulatorController.CurrentBucketWidths, _accumulatorController.BucketWidth);
             _suppressAccumConfig = false;
+            RaiseRemoteStateChanged();   // loaded range / bucket
 
             _accumRows = null;   // rebuild the table rows for the loaded span
             InitializeAccumulatorPlot();

@@ -1,0 +1,506 @@
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using PenPressureProfiler.RemoteControl;
+
+namespace PenPressureProfiler.Tests;
+
+public class ControlProtocolTests
+{
+    [Fact]
+    public void Parses_command_with_id_action_target()
+    {
+        var m = ControlProtocol.Parse("""{"type":"command","id":"7","action":"capture.toggle","target":"iaf"}""");
+        Assert.True(m.IsValid);
+        Assert.Equal(ControlMessageKind.Command, m.Kind);
+        Assert.Equal(new ControlCommand("7", "capture.toggle", "iaf"), m.Command);
+    }
+
+    [Fact]
+    public void Type_defaults_to_command_and_numeric_id_is_kept_as_text()
+    {
+        var m = ControlProtocol.Parse("""{"id":42,"action":"clear","target":"max"}""");
+        Assert.True(m.IsValid);
+        Assert.Equal("42", m.Id);
+        Assert.Equal("clear", m.Command!.Action);
+    }
+
+    [Fact]
+    public void Parses_getState()
+    {
+        var m = ControlProtocol.Parse("""{"type":"getState","id":"a"}""");
+        Assert.True(m.IsValid);
+        Assert.Equal(ControlMessageKind.GetState, m.Kind);
+        Assert.Equal("a", m.Id);
+    }
+
+    [Theory]
+    [InlineData("not json", "Invalid JSON")]
+    [InlineData("[1,2]", "JSON object")]
+    [InlineData("""{"id":"1"}""", "Missing \"action\"")]
+    [InlineData("""{"action":5}""", "Missing \"action\"")]
+    [InlineData("""{"action":"clear","target":3}""", "\"target\" must be a string")]
+    [InlineData("""{"type":"dance","action":"clear"}""", "Unknown message type")]
+    [InlineData("""{"id":{},"action":"clear"}""", "\"id\" must be")]
+    public void Rejects_malformed_messages(string json, string expectedError)
+    {
+        var m = ControlProtocol.Parse(json);
+        Assert.False(m.IsValid);
+        Assert.Contains(expectedError, m.Error);
+    }
+
+    [Fact]
+    public void Keeps_id_on_errors_so_the_client_can_correlate()
+    {
+        var m = ControlProtocol.Parse("""{"id":"x9","type":"command"}""");
+        Assert.False(m.IsValid);
+        Assert.Equal("x9", m.Id);
+    }
+
+    [Fact]
+    public void Builds_result_hello_and_state_messages()
+    {
+        Assert.Equal("""{"type":"result","id":"1","ok":true}""",
+            ControlProtocol.Result("1", ControlResult.Success));
+        Assert.Equal("""{"type":"result","id":null,"ok":false,"error":"nope"}""",
+            ControlProtocol.Result(null, ControlResult.Fail("nope")));
+
+        var hello = JsonNode.Parse(ControlProtocol.Hello(new ControlAppInfo("App", "1.2.3", ["a.b"], ["t"])))!;
+        Assert.Equal("hello", (string?)hello["type"]);
+        Assert.Equal(ControlProtocol.Version, (int)hello["protocol"]!);
+        Assert.Equal("App", (string?)hello["app"]);
+        Assert.Equal("a.b", (string?)hello["actions"]![0]);
+
+        Assert.Equal("""{"type":"state","page":"iaf"}""",
+            ControlProtocol.State(new JsonObject { ["type"] = "ignored", ["page"] = "iaf" }));
+    }
+
+    [Theory]
+    [InlineData("localhost:47820", true)]
+    [InlineData("LOCALHOST", true)]
+    [InlineData("127.0.0.1:1", true)]
+    [InlineData("[::1]:47820", true)]
+    [InlineData("evil.example.com:47820", false)]
+    [InlineData("192.168.1.5:47820", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Host_must_be_loopback(string? host, bool ok) => Assert.Equal(ok, ControlServer.IsLoopbackHost(host));
+
+    [Theory]
+    [InlineData("http://localhost:3000", true)]
+    [InlineData("https://example.com", false)]
+    [InlineData("null", false)]
+    public void Origin_must_be_loopback(string origin, bool ok) => Assert.Equal(ok, ControlServer.IsLoopbackOrigin(origin));
+}
+
+/// <summary>Models the window's capture semantics: iaf / max share one
+/// accumulator that follows the visible measure and stops when leaving both;
+/// response / time series share the stability capture.</summary>
+internal sealed class FakeSurface : ICaptureSurface
+{
+    public string Page = "settings";
+    public bool Accumulating, Stability;
+    public string AccumTarget = CaptureTargets.Iaf;
+    public bool ButtonsEnabled = true;
+    public int Clears, Navigations;
+
+    public string CurrentPage => Page;
+
+    public bool IsCapturing(string target) => target switch
+    {
+        CaptureTargets.Iaf or CaptureTargets.Max => Accumulating && AccumTarget == target,
+        CaptureTargets.Response or CaptureTargets.TimeSeries => Stability,
+        _ => false,
+    };
+
+    public void ShowPage(string target)
+    {
+        Navigations++;
+        Page = target;
+        if (target is CaptureTargets.Iaf or CaptureTargets.Max) AccumTarget = target;
+        else Accumulating = false;   // leaving the accumulator stops it
+        Raise();
+    }
+
+    public bool PressCaptureToggle()
+    {
+        if (!ButtonsEnabled) return false;
+        if (Page is CaptureTargets.Iaf or CaptureTargets.Max) Accumulating = !Accumulating;
+        else if (Page is CaptureTargets.Response or CaptureTargets.TimeSeries) Stability = !Stability;
+        else return false;
+        Raise();
+        return true;
+    }
+
+    public bool PressClear()
+    {
+        if (!ButtonsEnabled) return false;
+        Clears++;
+        return true;
+    }
+
+    // Accumulator settings per page; adjustments act on the visible page.
+    public readonly Dictionary<string, AccumulatorConfig> Accum = new()
+    {
+        ["iaf"] = new(0, 10, 0.5),
+        ["max"] = new(0, 500, 25),
+    };
+    public readonly List<(AccumulatorSetting, int, string)> Adjustments = [];
+    public string? AdjustError;
+
+    public AccumulatorConfig? GetAccumulatorConfig(string target) => Accum.GetValueOrDefault(target);
+
+    public string? AdjustAccumulator(AccumulatorSetting setting, int direction)
+    {
+        Adjustments.Add((setting, direction, Page));
+        if (AdjustError is not null) return AdjustError;
+        var c = Accum[Page];
+        Accum[Page] = setting switch
+        {
+            AccumulatorSetting.RangeMin => c with { Min = c.Min + direction },
+            AccumulatorSetting.RangeMax => c with { Max = c.Max + direction },
+            _ => c with { Bucket = c.Bucket * (direction > 0 ? 2 : 0.5) },
+        };
+        Raise();
+        return null;
+    }
+
+    public event EventHandler? StateChanged;
+    public void Raise() => StateChanged?.Invoke(this, EventArgs.Empty);
+}
+
+internal sealed class InlineInvoker : IUiInvoker
+{
+    public Task<T> InvokeAsync<T>(Func<T> work) => Task.FromResult(work());
+}
+
+public class CaptureControlHandlerTests
+{
+    private readonly FakeSurface _s = new();
+    private CaptureControlHandler Handler() => new(_s, new InlineInvoker(), "PPP", "1.0");
+    private ControlResult Run(string action, string? target) => Handler().Execute(new ControlCommand("1", action, target));
+
+    [Fact]
+    public void Toggle_navigates_to_the_target_page_and_starts()
+    {
+        var r = Run(CaptureActions.Toggle, "iaf");
+        Assert.True(r.Ok);
+        Assert.Equal("iaf", _s.Page);
+        Assert.True(_s.IsCapturing("iaf"));
+    }
+
+    [Fact]
+    public void Toggle_on_the_capturing_page_stops_without_navigating()
+    {
+        _s.Page = "response"; _s.Stability = true;
+        Assert.True(Run(CaptureActions.Toggle, "response").Ok);
+        Assert.False(_s.Stability);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Toggle_iaf_while_max_accumulates_leaves_iaf_capturing()
+    {
+        // Navigating max → iaf carries the running accumulator to iaf; toggle
+        // must mean "iaf wasn't capturing, so start it", not stop it.
+        _s.Page = "max"; _s.AccumTarget = "max"; _s.Accumulating = true;
+        Assert.True(Run(CaptureActions.Toggle, "iaf").Ok);
+        Assert.Equal("iaf", _s.Page);
+        Assert.True(_s.IsCapturing("iaf"));
+    }
+
+    [Fact]
+    public void Start_and_stop_are_idempotent()
+    {
+        Assert.True(Run(CaptureActions.Start, "timeseries").Ok);
+        Assert.True(Run(CaptureActions.Start, "timeseries").Ok);
+        Assert.True(_s.Stability);
+        Assert.True(Run(CaptureActions.Stop, "timeseries").Ok);
+        Assert.True(Run(CaptureActions.Stop, "timeseries").Ok);
+        Assert.False(_s.Stability);
+    }
+
+    [Fact]
+    public void Clear_navigates_and_presses_clear()
+    {
+        Assert.True(Run(CaptureActions.Clear, "max").Ok);
+        Assert.Equal("max", _s.Page);
+        Assert.Equal(1, _s.Clears);
+    }
+
+    [Fact]
+    public void Disabled_buttons_report_an_error()
+    {
+        _s.ButtonsEnabled = false;
+        Assert.False(Run(CaptureActions.Toggle, "iaf").Ok);
+        Assert.False(Run(CaptureActions.Clear, "iaf").Ok);
+    }
+
+    [Theory]
+    [InlineData("capture.dance", "iaf", "Unknown action")]
+    [InlineData("clear", null, "Missing \"target\"")]
+    [InlineData("clear", "scale", "Unknown target")]
+    public void Rejects_bad_commands_without_touching_the_ui(string action, string? target, string error)
+    {
+        var r = Run(action, target);
+        Assert.False(r.Ok);
+        Assert.Contains(error, r.Error);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Page_show_navigates_without_pressing_anything()
+    {
+        _s.Page = "response"; _s.Stability = true;
+        Assert.True(Run(CaptureActions.ShowPage, "max").Ok);
+        Assert.Equal("max", _s.Page);
+        Assert.Equal(0, _s.Clears);
+        Assert.False(_s.IsCapturing("max"));
+        Assert.True(_s.Stability);   // stability keeps running across pages
+    }
+
+    [Fact]
+    public void Page_show_on_the_current_page_is_a_no_op()
+    {
+        _s.Page = "iaf";
+        Assert.True(Run(CaptureActions.ShowPage, "iaf").Ok);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Page_show_works_with_disabled_buttons_and_rejects_other_pages()
+    {
+        _s.ButtonsEnabled = false;
+        Assert.True(Run(CaptureActions.ShowPage, "timeseries").Ok);
+        Assert.False(Run(CaptureActions.ShowPage, "settings").Ok);
+    }
+
+    [Fact]
+    public void State_page_is_not_a_target_on_other_pages()
+    {
+        _s.Page = "scale";
+        var page = (string?)Handler().BuildState()["page"];
+        Assert.Equal("scale", page);
+        Assert.DoesNotContain(page, CaptureTargets.All);
+    }
+
+    [Theory]
+    [InlineData(CaptureActions.RangeMinUp,   AccumulatorSetting.RangeMin,   +1)]
+    [InlineData(CaptureActions.RangeMinDown, AccumulatorSetting.RangeMin,   -1)]
+    [InlineData(CaptureActions.RangeMaxUp,   AccumulatorSetting.RangeMax,   +1)]
+    [InlineData(CaptureActions.RangeMaxDown, AccumulatorSetting.RangeMax,   -1)]
+    [InlineData(CaptureActions.BucketUp,     AccumulatorSetting.BucketSize, +1)]
+    [InlineData(CaptureActions.BucketDown,   AccumulatorSetting.BucketSize, -1)]
+    public void Accumulator_adjust_navigates_then_adjusts_that_page(string action, AccumulatorSetting setting, int dir)
+    {
+        _s.Page = "response";
+        Assert.True(Run(action, "max").Ok);
+        Assert.Equal([(setting, dir, "max")], _s.Adjustments);
+    }
+
+    [Theory]
+    [InlineData("response")]
+    [InlineData("timeseries")]
+    public void Accumulator_adjust_is_only_for_iaf_and_max(string target)
+    {
+        var r = Run(CaptureActions.BucketUp, target);
+        Assert.False(r.Ok);
+        Assert.Contains("only to the iaf and max", r.Error);
+        Assert.Equal(0, _s.Navigations);
+        Assert.Empty(_s.Adjustments);
+    }
+
+    [Fact]
+    public void Accumulator_adjust_reports_limits()
+    {
+        _s.AdjustError = "Range min can't go lower.";
+        var r = Run(CaptureActions.RangeMinDown, "iaf");
+        Assert.False(r.Ok);
+        Assert.Equal("Range min can't go lower.", r.Error);
+    }
+
+    [Fact]
+    public void State_has_accumulator_settings_per_page_and_updates_on_adjust()
+    {
+        var h = Handler();
+        JsonObject? seen = null;
+        h.StateChanged += (_, s) => seen = s;
+        h.Execute(new ControlCommand(null, CaptureActions.RangeMaxUp, "iaf"));
+
+        var acc = seen!["accumulator"]!;
+        Assert.Equal(11.0, (double)acc["iaf"]!["max"]!);
+        Assert.Equal(0.5, (double)acc["iaf"]!["bucket"]!);
+        Assert.Equal(500.0, (double)acc["max"]!["max"]!);
+        Assert.Null(acc["response"]);
+    }
+
+    [Fact]
+    public void Hello_lists_page_show()
+        => Assert.Contains(CaptureActions.ShowPage, Handler().Info.Actions);
+
+    [Fact]
+    public void Target_is_case_insensitive()
+        => Assert.True(Run(CaptureActions.Start, "IAF").Ok);
+
+    [Fact]
+    public void State_reports_page_and_per_target_capture()
+    {
+        _s.Page = "max"; _s.AccumTarget = "max"; _s.Accumulating = true; _s.Stability = true;
+        var state = Handler().BuildState();
+        Assert.Equal("max", (string?)state["page"]);
+        var c = state["capturing"]!;
+        Assert.False((bool)c["iaf"]!);
+        Assert.True((bool)c["max"]!);
+        Assert.True((bool)c["response"]!);
+        Assert.True((bool)c["timeseries"]!);
+    }
+
+    [Fact]
+    public void Surface_changes_raise_state_changed()
+    {
+        var h = Handler();
+        JsonObject? seen = null;
+        h.StateChanged += (_, s) => seen = s;
+        h.Execute(new ControlCommand(null, CaptureActions.Start, "response"));
+        Assert.NotNull(seen);
+        Assert.True((bool)seen!["capturing"]!["response"]!);
+    }
+}
+
+public class ControlServerTests : IAsyncLifetime
+{
+    private readonly FakeSurface _surface = new();
+    private ControlServer _server = null!;
+    private string Base => $"http://127.0.0.1:{_server.Port}";
+
+    public Task InitializeAsync()
+    {
+        _server = new ControlServer(new CaptureControlHandler(_surface, new InlineInvoker(), "PPP", "1.0"), 0);
+        Assert.True(_server.Start(), _server.Error);
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync() => await _server.StopAsync();
+
+    [Fact]
+    public async Task Http_get_state_and_post_command()
+    {
+        using var http = new HttpClient();
+        var state = JsonNode.Parse(await http.GetStringAsync($"{Base}/api/state"))!;
+        Assert.Equal("state", (string?)state["type"]);
+        Assert.False((bool)state["capturing"]!["iaf"]!);
+
+        var resp = await http.PostAsync($"{Base}/api/command",
+            new StringContent("""{"id":"h1","action":"capture.start","target":"iaf"}""", Encoding.UTF8, "application/json"));
+        var result = JsonNode.Parse(await resp.Content.ReadAsStringAsync())!;
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.True((bool)result["ok"]!);
+        Assert.Equal("h1", (string?)result["id"]);
+        Assert.True(_surface.IsCapturing("iaf"));
+
+        var bad = await http.PostAsync($"{Base}/api/command", new StringContent("""{"action":"clear","target":"nowhere"}"""));
+        Assert.Equal(HttpStatusCode.Conflict, bad.StatusCode);
+
+        var hello = JsonNode.Parse(await http.GetStringAsync($"{Base}/api"))!;
+        Assert.Equal("hello", (string?)hello["type"]);
+    }
+
+    [Fact]
+    public async Task Http_refuses_browser_origins()
+    {
+        using var http = new HttpClient();
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/api/command")
+        {
+            Content = new StringContent("""{"action":"clear","target":"iaf"}"""),
+        };
+        req.Headers.Add("Origin", "https://example.com");
+        var resp = await http.SendAsync(req);
+        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        Assert.Equal(0, _surface.Clears);
+    }
+
+    [Fact]
+    public async Task WebSocket_hello_state_command_result_and_broadcast()
+    {
+        using var a = new ClientWebSocket();
+        using var b = new ClientWebSocket();
+        await a.ConnectAsync(new Uri($"ws://127.0.0.1:{_server.Port}/ws"), default);
+        await b.ConnectAsync(new Uri($"ws://localhost:{_server.Port}/ws"), default);
+
+        Assert.Equal("hello", (string?)(await Receive(a))["type"]);
+        Assert.Equal("state", (string?)(await Receive(a))["type"]);
+        await Receive(b); await Receive(b);
+
+        await Send(a, """{"type":"command","id":"w1","action":"capture.toggle","target":"response"}""");
+
+        // a gets the broadcast state(s) and its own result, in either order;
+        // b gets only state.
+        JsonNode? result = null, stateA = null;
+        while (result is null || stateA is null)
+        {
+            var m = await Receive(a);
+            if ((string?)m["type"] == "result") result = m; else stateA = m;
+        }
+        Assert.True((bool)result["ok"]!);
+        Assert.Equal("w1", (string?)result["id"]);
+
+        JsonNode stateB;
+        do stateB = await Receive(b);
+        while (!(bool)stateB["capturing"]!["response"]!);
+        Assert.Equal("response", (string?)stateB["page"]);
+
+        await Send(a, "garbage");
+        var err = await Receive(a);
+        Assert.False((bool)err["ok"]!);
+    }
+
+    [Fact]
+    public async Task Port_in_use_fails_without_throwing()
+    {
+        var second = new ControlServer(new CaptureControlHandler(new FakeSurface(), new InlineInvoker(), "PPP", "1.0"), _server.Port);
+        Assert.False(second.Start());
+        Assert.Equal(ControlServerStatus.Failed, second.Status);
+        Assert.Contains("in use", second.Error);
+        await second.StopAsync();
+    }
+
+    private static async Task Send(ClientWebSocket ws, string text)
+        => await ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, default);
+
+    private static async Task<JsonNode> Receive(ClientWebSocket ws)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var buf = new byte[8192];
+        var r = await ws.ReceiveAsync(buf, cts.Token);
+        return JsonNode.Parse(Encoding.UTF8.GetString(buf, 0, r.Count))!;
+    }
+}
+
+public class RemoteControlSettingsTests
+{
+    [Fact]
+    public void Defaults_and_round_trip()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ppp-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            var s = new UserSettings();
+            Assert.Null(s.RemoteControlEnabled);
+            Assert.Equal(47820, s.EffectiveRemoteControlPort);
+
+            s.RemoteControlEnabled = false;
+            s.RemoteControlPort = 50000;
+            s.Save(path);
+            var loaded = UserSettings.Load(path);
+            Assert.False(loaded.RemoteControlEnabled);
+            Assert.Equal(50000, loaded.EffectiveRemoteControlPort);
+
+            loaded.RemoteControlPort = 80;   // privileged / invalid → default
+            Assert.Equal(47820, loaded.EffectiveRemoteControlPort);
+        }
+        finally { File.Delete(path); }
+    }
+}

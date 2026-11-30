@@ -1,0 +1,88 @@
+# PenPressureProfiler Stream Deck plugin
+
+Stream Deck keys that start/stop capture and clear data in PenPressureProfiler.
+They talk to the app's localhost control server
+([protocol](../docs/remote-control-protocol.md)).
+
+## Actions
+
+All actions are under **PenPressureProfiler** in the Stream Deck action list.
+Each has a **Page** drop-down in its settings: IAF, Max, Response or Time
+Series. A key title shows the page.
+
+| Action      | Press | Key look |
+|-------------|-------|----------|
+| **Capture** | Start/stop capture on that page. Switches the app to the page first. | Grey ring + red dot when idle; red **REC** while that page is capturing (from any source: mouse, Space, another key). |
+| **Page**    | Switch the app to that page. | Window outline; turns blue and filled while that page is showing (however you got there: mouse, keyboard or a key). |
+| **Adjust**  | IAF / Max only. Settings: **Setting** (Range min, Range max, Bucket size) and **Direction** (+ / −). One step per press: 0.5 gf (IAF) or 25 gf (Max) for the range, the next bucket size for the bucket. Switches to the page first. **Changing the range clears that page's accumulated buckets** (same as dragging the slider in the app); changing the bucket size keeps them. | Blue ▲ / orange ▼ arrow; title shows page, setting and the current value, e.g. "IAF Min / 0.5 gf", live. ⚠ at a limit. |
+| **Clear**   | That page's Clear (accumulator buckets on IAF/Max, all captures on Response/Time Series). Switches to the page first. | Trash can; a ✓ flashes on success. |
+
+When the app isn't running (or the port is wrong) keys dim, their title reads
+"offline", and pressing one shows the ⚠ alert. They reconnect on their own
+within a few seconds once the app is up.
+
+Note that iaf / max share one accumulator, and response / time series share one
+capture, so a Response and a Time Series Capture key light up together.
+
+**Port:** default 47820. If you change it under **Settings → stream deck /
+remote control** in the app, set the same port in any key's settings (it's
+shared by all keys).
+
+## Install from the app (easiest)
+
+In PenPressureProfiler: **Settings → stream deck / remote control → Install
+Stream Deck plugin**. The app ships the plugin next to its exe as
+`com.thesevenpens.penpressureprofiler.streamDeckPlugin` and opens it; Stream
+Deck installs it (or updates an older version) itself, without restarting.
+The line next to the button shows "Not installed", "Installed (1.1.0)",
+"Update available: …" or "Stream Deck not found". When the installed version
+matches, the button is disabled: Stream Deck ignores a package whose version is
+already installed, so **bump `Version` in `manifest.json` (and the csproj)
+whenever the plugin changes**.
+
+The package is built by `PenPressureProfiler/StreamDeckPlugin.targets` during
+the app build (only when plugin files changed; skip with
+`-p:BuildStreamDeckPlugin=false`) and is included in `dotnet publish` output.
+
+## Build and install from source (development)
+
+Needs only the .NET SDK (11). No Node.js.
+
+```powershell
+.\install.ps1
+```
+
+This publishes the plugin, quits Stream Deck, replaces
+`%APPDATA%\Elgato\StreamDeck\Plugins\com.thesevenpens.penpressureprofiler.sdPlugin`
+(nothing else is touched; your profiles stay as they are), and starts Stream
+Deck again. `.\install.ps1 -BuildOnly` just builds into
+`com.thesevenpens.penpressureprofiler.sdPlugin\bin\`.
+
+The plugin is a native exe (`CodePathWin` in the manifest), published
+self-contained, trimmed and single-file for win-x64 (about 12 MB). It runs
+without a .NET runtime installed.
+
+To uninstall: quit Stream Deck, delete that folder, start Stream Deck.
+
+Logs: `%APPDATA%\Elgato\StreamDeck\logs\com.thesevenpens.penpressureprofiler0.log`
+(command failures are logged there).
+
+## Layout (reusing it for another app)
+
+```
+src/
+  StreamDeck/StreamDeckConnection.cs   generic: Stream Deck SDK v2 WebSocket protocol for a native plugin
+  AppLink/AppControlClient.cs          generic: client for the localhost control protocol, auto-reconnect
+  Actions/PenPressureActions.cs        app-specific: action UUIDs, targets, key rendering
+  Program.cs                           wiring
+com.thesevenpens.penpressureprofiler.sdPlugin/
+  manifest.json                        plugin + action definitions
+  ui/inspector.html                    property inspector (plain HTML/JS, no build step)
+  imgs/*.svg                           icons and key images
+install.ps1                            build + install
+```
+
+For another app: copy this folder, rename the UUIDs (manifest, folder name,
+`PenPressureActions`), and change `Actions/` and the inspector's drop-down to
+that app's actions and targets. `StreamDeck/` and `AppLink/` stay as they are.
+On the app side, see "Reusing it in another app" in the protocol doc.

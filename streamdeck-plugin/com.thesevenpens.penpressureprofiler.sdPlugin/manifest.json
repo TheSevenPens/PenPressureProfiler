@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.thesevenpens.penpressureprofiler",
+  "Name": "PenPressureProfiler",
+  "Version": "1.2.0.0",
+  "Author": "TheSevenPens",
+  "Description": "Start/stop capture and clear on PenPressureProfiler's iaf, max, response and time series pages.",
+  "URL": "https://github.com/TheSevenPens/PenPressureProfiler",
+  "Category": "PenPressureProfiler",
+  "CategoryIcon": "imgs/category",
+  "Icon": "imgs/plugin",
+  "CodePathWin": "bin/PenPressureProfiler.StreamDeck.exe",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.4" },
+  "OS": [{ "Platform": "windows", "MinimumVersion": "10" }],
+  "Actions": [
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.capture",
+      "Name": "Capture",
+      "Tooltip": "Start / stop capture on a PenPressureProfiler page (switches to that page).",
+      "Icon": "imgs/action-capture",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-capture-idle", "TitleAlignment": "bottom", "FontSize": 12 },
+        { "Image": "imgs/key-capture-rec",  "TitleAlignment": "bottom", "FontSize": 12 }
+      ]
+    },
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.page",
+      "Name": "Page",
+      "Tooltip": "Show a PenPressureProfiler page. Lights up while that page is showing.",
+      "Icon": "imgs/action-page",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-page",        "TitleAlignment": "bottom", "FontSize": 12 },
+        { "Image": "imgs/key-page-active", "TitleAlignment": "bottom", "FontSize": 12 }
+      ]
+    },
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.adjust",
+      "Name": "Adjust",
+      "Tooltip": "Step the accumulator range min / max or bucket size up or down on IAF or Max. Range changes clear that page's buckets.",
+      "Icon": "imgs/action-adjust",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-adjust-up", "TitleAlignment": "bottom", "FontSize": 11 }
+      ]
+    },
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.clear",
+      "Name": "Clear",
+      "Tooltip": "Clear a PenPressureProfiler page's data (switches to that page).",
+      "Icon": "imgs/action-clear",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-clear", "TitleAlignment": "bottom", "FontSize": 12 }
+      ]
+    }
+  ]
+}

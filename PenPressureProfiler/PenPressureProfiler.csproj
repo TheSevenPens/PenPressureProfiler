@@ -32,4 +32,8 @@
     </Reference>
   </ItemGroup>
 
+
+  <!-- Bundles the Stream Deck plugin next to the exe (see the file). -->
+  <Import Project="StreamDeckPlugin.targets" />
+
 </Project>

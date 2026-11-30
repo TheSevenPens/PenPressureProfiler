@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <rect width="144" height="144" fill="#b71c1c"/>
+  <circle cx="72" cy="50" r="30" fill="none" stroke="#ffffff" stroke-width="6"/>
+  <rect x="59" y="37" width="26" height="26" rx="3" fill="#ffffff"/>
+  <text x="72" y="104" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#ffffff">REC</text>
+</svg>

@@ -1,0 +1,258 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.Json.Nodes;
+using StreamDeckPlugin.AppLink;
+using StreamDeckPlugin.StreamDeck;
+
+namespace StreamDeckPlugin.Actions;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PenPressureProfiler-specific Stream Deck actions. This is the only part of
+// the plugin that knows the app's action and target names; copy the rest
+// (StreamDeck/, AppLink/) unchanged for another app.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public sealed class PenPressureActions
+{
+    public const string PluginUuid  = "com.thesevenpens.penpressureprofiler";
+    public const string CaptureUuid = PluginUuid + ".capture";
+    public const string ClearUuid   = PluginUuid + ".clear";
+    public const string PageUuid    = PluginUuid + ".page";
+    public const string AdjustUuid  = PluginUuid + ".adjust";
+    public const int    DefaultPort = 47820;
+    private const string DefaultTarget = "iaf";
+
+    // target → (key title when online, short name for the offline title)
+    private static readonly Dictionary<string, (string Title, string Short)> Targets = new()
+    {
+        ["iaf"]        = ("IAF", "IAF"),
+        ["max"]        = ("Max", "Max"),
+        ["response"]   = ("Response", "Resp."),
+        ["timeseries"] = ("Time\nSeries", "Time"),
+    };
+
+    // Adjust key: setting → (state field, title label). Only iaf / max have them.
+    private static readonly Dictionary<string, (string Field, string Label)> Settings = new()
+    {
+        ["min"]    = ("min", "Min"),
+        ["max"]    = ("max", "Max"),
+        ["bucket"] = ("bucket", "Bucket"),
+    };
+    private static readonly string[] AdjustTargets = ["iaf", "max"];
+
+    private sealed class Key(string action, string context)
+    {
+        public string Action { get; } = action;
+        public string Context { get; } = context;
+        public string Target { get; set; } = DefaultTarget;
+        // Adjust keys only.
+        public string Setting { get; set; } = "min";
+        public bool Up { get; set; } = true;
+        /// <summary>What the key shows now, so unchanged state isn't re-sent.</summary>
+        public (bool Connected, bool On, string Title, string Image)? Shown { get; set; }
+    }
+
+    private readonly StreamDeckConnection _sd;
+    private readonly AppControlClient _app;
+    private readonly ConcurrentDictionary<string, Key> _keys = new();
+    private readonly SemaphoreSlim _renderLock = new(1, 1);
+    private readonly Dictionary<string, string?> _images = new();
+
+    public PenPressureActions(StreamDeckConnection sd, AppControlClient app, string pluginDir)
+    {
+        _sd = sd;
+        _app = app;
+        // Images set at runtime (offline looks, adjust direction); the rest come
+        // from the manifest.
+        foreach (var name in new[] { "key-capture-offline", "key-clear-offline", "key-page-offline",
+                                     "key-adjust-up", "key-adjust-down", "key-adjust-up-offline", "key-adjust-down-offline" })
+            _images[name] = SvgDataUri(Path.Combine(pluginDir, "imgs", name + ".svg"));
+
+        _sd.EventReceived += OnEventAsync;
+        _sd.Registered    += () => _sd.GetGlobalSettingsAsync();
+        _app.ConnectionChanged += connected => { _ = RenderAllAsync(); };
+        _app.StateReceived     += state => { _ = RenderAllAsync(); };
+    }
+
+    private async Task OnEventAsync(StreamDeckEvent e)
+    {
+        switch (e.Event)
+        {
+            case "willAppear" when e.Context is { } ctx && IsOurs(e.Action):
+            {
+                var key = _keys.GetOrAdd(ctx, _ => new Key(e.Action!, ctx));
+                if (!ReadSettings(key, e.Settings)) await _sd.SetSettingsAsync(ctx, ToSettings(key));
+                key.Shown = null;
+                await RenderAsync(key);
+                break;
+            }
+            case "willDisappear" when e.Context is { } ctx:
+                _keys.TryRemove(ctx, out _);
+                break;
+
+            case "didReceiveSettings" when e.Context is { } ctx && _keys.TryGetValue(ctx, out var key):
+                ReadSettings(key, e.Settings);
+                await RenderAsync(key);
+                break;
+
+            case "keyDown" when e.Context is { } ctx && IsOurs(e.Action):
+                await OnKeyDownAsync(_keys.GetOrAdd(ctx, _ => new Key(e.Action!, ctx)), e);
+                break;
+
+            case "didReceiveGlobalSettings":
+                _app.SetPort(ReadPort(e.Settings["port"]) ?? DefaultPort);
+                break;
+
+            case "propertyInspectorDidAppear" when e.Context is { } ctx && e.Action is { } action:
+                await SendStatusAsync(action, ctx);
+                break;
+
+            case "sendToPlugin" when e.Context is { } ctx && e.Action is { } action
+                                  && IsStatusRequest(e.Payload):
+                // The inspector also sends the port it just saved globally.
+                if (ReadPort(e.Payload?["port"]) is { } newPort) _app.SetPort(newPort);
+                await SendStatusAsync(action, ctx);
+                break;
+        }
+    }
+
+    private async Task OnKeyDownAsync(Key key, StreamDeckEvent e)
+    {
+        // keyDown carries the current settings too; trust them over our cache.
+        ReadSettings(key, e.Settings);
+
+        if (!_app.IsConnected)
+        {
+            await _sd.ShowAlertAsync(key.Context);
+            return;
+        }
+
+        var action = key.Action switch
+        {
+            CaptureUuid => "capture.toggle",
+            PageUuid    => "page.show",
+            AdjustUuid  => key.Setting == "bucket"
+                ? $"bucket.{(key.Up ? "increase" : "decrease")}"
+                : $"range.{key.Setting}.{(key.Up ? "increase" : "decrease")}",
+            _           => "clear",
+        };
+        var result = await _app.SendCommandAsync(action, key.Target);
+        if (!result.Ok)
+        {
+            await _sd.LogAsync($"{action} {key.Target} failed: {result.Error}");
+            await _sd.ShowAlertAsync(key.Context);
+            key.Shown = null;   // repaint from the app's real state
+            await RenderAsync(key);
+        }
+        else if (action == "clear")
+        {
+            await _sd.ShowOkAsync(key.Context);
+        }
+        // Other keys repaint when the app broadcasts its new state.
+    }
+
+    private async Task RenderAllAsync()
+    {
+        foreach (var key in _keys.Values) await RenderAsync(key);
+    }
+
+    private async Task RenderAsync(Key key)
+    {
+        await _renderLock.WaitAsync();
+        try
+        {
+            bool connected = _app.IsConnected;
+            var state = _app.State;
+            var names = Targets.TryGetValue(key.Target, out var n) ? n : (Title: key.Target, Short: key.Target);
+
+            // "On" = state 1: capture key → its page is capturing; page key → its
+            // page is the one showing (state.page is another name, e.g. "scale",
+            // when the analysis area isn't visible, so no page key lights then).
+            bool on = connected && key.Action switch
+            {
+                CaptureUuid => state?["capturing"]?[key.Target] is JsonValue c && c.TryGetValue<bool>(out var b) && b,
+                PageUuid    => (state?["page"] as JsonValue)?.ToString() == key.Target,
+                _           => false,
+            };
+
+            string title, image;   // image "" = manifest image
+            if (key.Action == AdjustUuid)
+            {
+                var (field, label) = Settings[key.Setting];
+                string head = $"{names.Short} {label}";
+                string value = state?["accumulator"]?[key.Target]?[field] is JsonValue v && v.TryGetValue<double>(out var d)
+                    ? d.ToString("0.##", CultureInfo.InvariantCulture) + " gf" : "";
+                title = connected ? $"{head}\n{value}" : $"{head}\noffline";
+                image = $"key-adjust-{(key.Up ? "up" : "down")}{(connected ? "" : "-offline")}";
+            }
+            else
+            {
+                title = connected ? names.Title : names.Short + "\noffline";
+                image = connected ? "" : key.Action switch
+                {
+                    CaptureUuid => "key-capture-offline",
+                    PageUuid    => "key-page-offline",
+                    _           => "key-clear-offline",
+                };
+            }
+
+            var shown = (connected, on, title, image);
+            if (key.Shown == shown) return;
+            key.Shown = shown;
+
+            bool twoState = key.Action is CaptureUuid or PageUuid;
+            await _sd.SetImageAsync(key.Context, image == "" ? null : _images.GetValueOrDefault(image));
+            if (twoState) await _sd.SetStateAsync(key.Context, on ? 1 : 0);
+            await _sd.SetTitleAsync(key.Context, title);
+        }
+        finally { _renderLock.Release(); }
+    }
+
+    /// <summary>Tells an open property inspector whether the app is reachable.</summary>
+    private Task SendStatusAsync(string action, string context)
+        => _sd.SendToPropertyInspectorAsync(action, context, new JsonObject
+        {
+            ["connected"] = _app.IsConnected,
+            ["port"]      = _app.Port,
+            ["app"]       = (string?)_app.Hello?["app"],
+            ["version"]   = (string?)_app.Hello?["version"],
+        });
+
+    private static bool IsOurs(string? action) => action is CaptureUuid or ClearUuid or PageUuid or AdjustUuid;
+
+    /// <summary>Reads a key's settings, falling back to defaults. Returns false
+    /// if any value was missing/invalid (so the defaults should be saved).</summary>
+    private static bool ReadSettings(Key key, JsonObject settings)
+    {
+        static string? Str(JsonObject s, string name) => (s[name] as JsonValue)?.ToString()?.ToLowerInvariant();
+
+        var t = Str(settings, "target");
+        bool complete = t is not null && Targets.ContainsKey(t);
+        key.Target = complete ? t! : DefaultTarget;
+        if (key.Action != AdjustUuid) return complete;
+
+        if (!AdjustTargets.Contains(key.Target)) { key.Target = DefaultTarget; complete = false; }
+        var setting = Str(settings, "setting");
+        if (setting is not null && Settings.ContainsKey(setting)) key.Setting = setting;
+        else { key.Setting = "min"; complete = false; }
+        var dir = Str(settings, "direction");
+        if (dir is "up" or "down") key.Up = dir == "up";
+        else { key.Up = true; complete = false; }
+        return complete;
+    }
+
+    private static JsonObject ToSettings(Key key) => key.Action == AdjustUuid
+        ? new JsonObject { ["target"] = key.Target, ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" }
+        : new JsonObject { ["target"] = key.Target };
+
+    private static bool IsStatusRequest(JsonObject? payload) => (string?)payload?["request"] == "status";
+
+    private static int? ReadPort(JsonNode? node)
+        => node is JsonValue v && int.TryParse(v.ToString(), out var p) && p is >= 1024 and <= 65535 ? p : null;
+
+    private static string? SvgDataUri(string path)
+    {
+        try { return "data:image/svg+xml;charset=utf8," + Uri.EscapeDataString(File.ReadAllText(path)); }
+        catch { return null; }
+    }
+}

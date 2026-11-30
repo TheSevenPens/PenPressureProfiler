@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>PenPressureProfiler</title>
+  <style>
+    /* Plain HTML/JS property inspector (no build step), styled to sit in
+       Stream Deck's dark inspector panel. */
+    body { margin: 0; padding: 4px 8px 8px 0; background: #2d2d2d; color: #d8d8d8;
+           font: 9pt "Segoe UI", system-ui, sans-serif; }
+    .row { display: flex; align-items: center; margin: 6px 0; }
+    .row label { width: 96px; flex: none; text-align: right; padding-right: 12px; color: #969696; }
+    .row select, .row input { flex: 1; min-width: 0; height: 24px; box-sizing: border-box;
+           background: #3d3d3d; color: #d8d8d8; border: none; border-radius: 3px; padding: 0 6px;
+           font: inherit; outline: none; }
+    .row input:focus, .row select:focus { box-shadow: 0 0 0 1px #4a90e2; }
+    .status { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #777; flex: none; }
+    .dot.on { background: #43a047; }
+    .hint { margin: 2px 0 0 108px; color: #7a7a7a; font-size: 8pt; line-height: 1.35; }
+    .adjust { display: none; }
+    body.is-adjust .adjust { display: flex; }
+    body.is-adjust .hint.adjust { display: block; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <label for="target">Page</label>
+    <select id="target">
+      <option value="iaf">IAF</option>
+      <option value="max">Max</option>
+      <option value="response" class="not-adjust">Response</option>
+      <option value="timeseries" class="not-adjust">Time Series</option>
+    </select>
+  </div>
+  <!-- Adjust keys only -->
+  <div class="row adjust">
+    <label for="setting">Setting</label>
+    <select id="setting">
+      <option value="min">Range min</option>
+      <option value="max">Range max</option>
+      <option value="bucket">Bucket size</option>
+    </select>
+  </div>
+  <div class="row adjust">
+    <label for="direction">Direction</label>
+    <select id="direction">
+      <option value="up">Increase (+)</option>
+      <option value="down">Decrease (−)</option>
+    </select>
+  </div>
+  <div class="hint adjust">One step per press: 0.5 gf (IAF) or 25 gf (Max) for the
+    range, the next bucket size for the bucket. Changing the range clears that
+    page's buckets, as in the app; the bucket size keeps them.</div>
+  <div class="row">
+    <label>App</label>
+    <div class="status"><span id="dot" class="dot"></span><span id="status">Checking…</span></div>
+  </div>
+  <div class="row">
+    <label for="port">Port</label>
+    <input id="port" type="number" min="1024" max="65535" placeholder="47820">
+  </div>
+  <div class="hint">Shared by all PenPressureProfiler keys. Must match
+    Settings → stream deck / remote control in the app.</div>
+
+  <script>
+    // Stream Deck calls this global when the inspector loads.
+    let ws, uuid, actionUuid;
+    const DEFAULT_PORT = 47820;
+    const $ = id => document.getElementById(id);
+
+    function send(event, extra) {
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify(Object.assign({ event, context: uuid }, extra)));
+    }
+
+    function connectElgatoStreamDeckSocket(port, inUuid, registerEvent, info, actionInfo) {
+      uuid = inUuid;
+      const action = JSON.parse(actionInfo);
+      actionUuid = action.action;
+      if (actionUuid.endsWith('.adjust')) {
+        document.body.classList.add('is-adjust');
+        document.querySelectorAll('.not-adjust').forEach(o => o.remove());
+      }
+      showSettings(action.payload.settings || {});
+
+      ws = new WebSocket('ws://127.0.0.1:' + port);
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ event: registerEvent, uuid }));
+        send('getGlobalSettings');
+        requestStatus();
+      };
+      ws.onmessage = msg => {
+        const data = JSON.parse(msg.data);
+        if (data.event === 'didReceiveGlobalSettings') {
+          const p = data.payload.settings.port;
+          $('port').value = p || DEFAULT_PORT;
+        } else if (data.event === 'didReceiveSettings') {
+          showSettings(data.payload.settings || {});
+        } else if (data.event === 'sendToPropertyInspector') {
+          showStatus(data.payload);
+        }
+      };
+    }
+
+    function requestStatus() {
+      send('sendToPlugin', { action: actionUuid, payload: { request: 'status' } });
+    }
+    setInterval(requestStatus, 1500);
+
+    function showStatus(s) {
+      $('dot').classList.toggle('on', !!s.connected);
+      $('status').textContent = s.connected
+        ? 'Connected' + (s.version ? ' (v' + s.version + ')' : '')
+        : 'Not running (port ' + s.port + ')';
+    }
+
+    function showSettings(s) {
+      $('target').value = s.target || 'iaf';
+      $('setting').value = s.setting || 'min';
+      $('direction').value = s.direction || 'up';
+    }
+
+    function saveSettings() {
+      const payload = { target: $('target').value };
+      if (document.body.classList.contains('is-adjust')) {
+        payload.setting = $('setting').value;
+        payload.direction = $('direction').value;
+      }
+      send('setSettings', { payload });
+    }
+    ['target', 'setting', 'direction'].forEach(id => $(id).addEventListener('change', saveSettings));
+
+    let portTimer;
+    $('port').addEventListener('input', () => {
+      clearTimeout(portTimer);
+      portTimer = setTimeout(() => {
+        const p = parseInt($('port').value, 10);
+        if (p >= 1024 && p <= 65535) {
+          const settings = { port: p };
+          // setGlobalSettings goes to Stream Deck; the plugin gets it as didReceiveGlobalSettings.
+          send('setGlobalSettings', { payload: settings });
+          // Also tell the plugin directly, so it switches right away.
+          send('sendToPlugin', { action: actionUuid, payload: { request: 'status', port: p } });
+        }
+      }, 600);
+    });
+  </script>
+</body>
+</html>

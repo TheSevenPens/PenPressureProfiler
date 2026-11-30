@@ -28,6 +28,24 @@ public sealed class UserSettings
     [JsonPropertyName("theme")]
     public string? Theme { get; set; }
 
+    /// <summary>Default port for the localhost remote-control server (Stream Deck).</summary>
+    public const int DefaultRemoteControlPort = 47820;
+
+    /// <summary>Whether the localhost remote-control server runs. Null (never
+    /// set) means on.</summary>
+    [JsonPropertyName("remoteControlEnabled")]
+    public bool? RemoteControlEnabled { get; set; }
+
+    /// <summary>Port for the remote-control server. Null means
+    /// <see cref="DefaultRemoteControlPort"/>.</summary>
+    [JsonPropertyName("remoteControlPort")]
+    public int? RemoteControlPort { get; set; }
+
+    /// <summary>The effective port: the saved one if valid, else the default.</summary>
+    [JsonIgnore]
+    public int EffectiveRemoteControlPort =>
+        RemoteControlPort is >= 1024 and <= 65535 ? RemoteControlPort.Value : DefaultRemoteControlPort;
+
     public static UserSettings Load(string? path = null)
     {
         try
