@@ -218,6 +218,7 @@ public partial class MainWindow : Window
 
         InitializeComponent();
         InitThemePicker();
+        InitHotkeyList();
         UpdateCaptureIndicators();
         // The pivot's first SelectionChanged fires inside InitializeComponent,
         // before the pages exist, so sync the visible page once they do.
@@ -1463,6 +1464,42 @@ public partial class MainWindow : Window
     //                        iaf / max; captures "Clear All" on response / time series)
     // Ignored while typing in a text field or using an open drop-down/menu, and
     // on pages with no capture flow.
+
+    /// <summary>
+    /// Shown read-only on the Settings page (InitHotkeyList). Keep in step with
+    /// OnWindowKeyDown / ActiveCaptureButtons just below.
+    /// </summary>
+    private static readonly (string Keys, string Action)[] CaptureHotkeys =
+    [
+        ("Space",              "Start / stop capture (iaf, max, response, time series)"),
+        ("Delete / Backspace", "Clear: accumulator buckets on iaf / max; all captures on response / time series"),
+    ];
+
+    /// <summary>Fills the Settings page's keyboard-shortcut table from CaptureHotkeys.</summary>
+    private void InitHotkeyList()
+    {
+        for (int r = 0; r < CaptureHotkeys.Length; r++)
+        {
+            var (keys, action) = CaptureHotkeys[r];
+            grid_hotkeys.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+
+            var key = new TextBlock
+            {
+                Text = keys, FontSize = 15, FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                Margin = new Thickness(0, 0, 24, 8),
+            };
+            var desc = new TextBlock
+            {
+                Text = action, FontSize = 15, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8),
+            };
+            desc.Bind(TextBlock.ForegroundProperty, desc.GetResourceObservable("SecondaryTextBrush"));
+            Grid.SetRow(key, r);  Grid.SetColumn(key, 0);
+            Grid.SetRow(desc, r); Grid.SetColumn(desc, 1);
+            grid_hotkeys.Children.Add(key);
+            grid_hotkeys.Children.Add(desc);
+        }
+    }
 
     /// <summary>The hotkey whose KeyDown we consumed, until its KeyUp — so
     /// auto-repeat doesn't fire it again and the KeyUp is swallowed too.</summary>

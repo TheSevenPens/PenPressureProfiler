@@ -713,6 +713,15 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
+                    <!-- Read-only list, filled from CaptureHotkeys in code-behind
+                         (next to the key handler) so it can't drift from it. -->
+                    <TextBlock Classes="zune-section" Text="keyboard shortcuts"/>
+                    <Grid x:Name="grid_hotkeys" ColumnDefinitions="Auto,*"
+                          HorizontalAlignment="Left" MaxWidth="640"/>
+                    <TextBlock Classes="zune-label" Margin="0,8,0,0"
+                               TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
+                               Text="Shortcuts work only on the iaf, max, response and time series pages, and are ignored while typing in a text field or using an open drop-down or menu."/>
+
                 </StackPanel>
             </ScrollViewer>
 
