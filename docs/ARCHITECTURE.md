@@ -147,10 +147,11 @@ The same surface intercepts:
 | `PointerPressed` (right button) | `OnChartAreaPointerPressed` | Reset axes to the active chart's default range |
 
 (Space-held pan was removed along with the keyboard hotkeys; only wheel-zoom and
-right-click-reset remain.) The one keyboard shortcut is Space, which toggles the
-CAPTURE Start/Stop button on the iaf / max / response / time series pages
+right-click-reset remain.) On the iaf / max / response / time series pages,
+Space toggles the CAPTURE Start/Stop button and Delete / Backspace press that
+page's Clear button (accumulator Clear, or the captures pane's Clear All)
 (`OnWindowKeyDown`, a window-level tunnel handler; skipped while a text field,
-open ComboBox or menu has focus). `ActiveChart()` picks the target: `monitorPenPlot`
+open ComboBox or menu has focus; auto-repeat ignored). `ActiveChart()` picks the target: `monitorPenPlot`
 in Time series mode, `accumPlotView` for Accumulator, otherwise the Curve
 `stabilityPlotView`.
 

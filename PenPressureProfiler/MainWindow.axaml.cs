@@ -241,9 +241,9 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent,     OnDrop);
 
-        // Space toggles capture Start/Stop on the capture pages. Tunnel so it
-        // runs before the focused control (e.g. a focused button would
-        // otherwise also "click" on Space).
+        // Capture hotkeys (Space = Start/Stop, Delete/Backspace = Clear) on the
+        // capture pages. Tunnel so it runs before the focused control (e.g. a
+        // focused button would otherwise also "click" on Space).
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent,   OnWindowKeyUp,   RoutingStrategies.Tunnel);
 
@@ -1456,49 +1456,55 @@ public partial class MainWindow : Window
         };
     }
 
-    // ── Space hotkey: toggle capture ──────────────────────────────────────────────
-    // On the capture pages (iaf / max / response / time series) Space acts like
-    // the CAPTURE group's Start/Stop button. Ignored while typing in a text
-    // field or using an open drop-down/menu, and on pages with no capture.
+    // ── Capture hotkeys ───────────────────────────────────────────────────────────
+    // On the capture pages (iaf / max / response / time series):
+    //   Space              → the CAPTURE group's Start/Stop button
+    //   Delete / Backspace → that page's Clear button (accumulator Clear on
+    //                        iaf / max; captures "Clear All" on response / time series)
+    // Ignored while typing in a text field or using an open drop-down/menu, and
+    // on pages with no capture flow.
 
-    /// <summary>True between a Space KeyDown we consumed and its KeyUp, so
-    /// auto-repeat doesn't re-toggle and the KeyUp can be swallowed too.</summary>
-    private bool _spaceToggleHeld;
+    /// <summary>The hotkey whose KeyDown we consumed, until its KeyUp — so
+    /// auto-repeat doesn't fire it again and the KeyUp is swallowed too.</summary>
+    private Key? _hotkeyHeld;
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None) return;
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key is not (Key.Space or Key.Delete or Key.Back)) return;
         if (IsKeyboardEntryFocused()) return;
-        if (ActiveCaptureToggle() is not { } toggle) return;
+        if (ActiveCaptureButtons() is not { } page) return;
+        var (button, click) = e.Key == Key.Space ? page.Toggle : page.Clear;
 
         // Consume it so the focused control (button, checkbox, list…) doesn't
-        // also act on Space.
+        // also act on the key.
         e.Handled = true;
-        if (_spaceToggleHeld) return;   // auto-repeat while held
-        _spaceToggleHeld = true;
+        if (_hotkeyHeld == e.Key) return;   // auto-repeat while held
+        _hotkeyHeld = e.Key;
 
-        if (toggle.Button.IsEffectivelyEnabled) toggle.Click(toggle.Button, new RoutedEventArgs());
+        if (button.IsEffectivelyEnabled) click(button, new RoutedEventArgs());
     }
 
     private void OnWindowKeyUp(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Space || !_spaceToggleHeld) return;
-        _spaceToggleHeld = false;
+        if (_hotkeyHeld != e.Key) return;
+        _hotkeyHeld = null;
         // Avalonia buttons can click on Space KeyUp; swallow it so a focused
-        // button doesn't fire after the toggle.
+        // button doesn't fire after the hotkey.
         e.Handled = true;
     }
 
-    /// <summary>The visible page's capture Start/Stop button and its click
-    /// handler, or null when the current page has no capture flow.</summary>
-    private (Button Button, Action<object?, RoutedEventArgs> Click)? ActiveCaptureToggle()
+    /// <summary>The visible page's capture Start/Stop and Clear buttons with
+    /// their click handlers, or null when the current page has no capture flow.</summary>
+    private ((Button, Action<object?, RoutedEventArgs>) Toggle,
+             (Button, Action<object?, RoutedEventArgs>) Clear)? ActiveCaptureButtons()
     {
         if (page_analysis is null || !page_analysis.IsVisible) return null;
         var i = pivot_nav.SelectedIndex;
         if (i < 0 || i >= PivotModes.Length) return null;
         return PivotModes[i].Mode == "Accumulator"
-            ? (btn_accumulator_enable, btn_accumulator_enable_Click)
-            : (btn_stability_enable,   btn_stability_enable_Click);
+            ? ((btn_accumulator_enable, btn_accumulator_enable_Click), (btn_accumulator_clear, btn_accumulator_clear_Click))
+            : ((btn_stability_enable,   btn_stability_enable_Click),   (btn_stability_clear,   btn_stability_clear_Click));
     }
 
     /// <summary>True when the keyboard focus is somewhere Space means something

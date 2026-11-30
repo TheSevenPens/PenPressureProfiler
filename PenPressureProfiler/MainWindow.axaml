@@ -251,9 +251,10 @@
                                                 Content="Start" MinHeight="26"
                                                 Click="btn_accumulator_enable_Click"
                                                 ToolTip.Tip="Start/stop accumulating (Space)"/>
-                                        <Button Content="Clear" MinHeight="26"
+                                        <Button x:Name="btn_accumulator_clear"
+                                                Content="Clear" MinHeight="26"
                                                 Click="btn_accumulator_clear_Click"
-                                                ToolTip.Tip="Reset all accumulator buckets."/>
+                                                ToolTip.Tip="Reset all accumulator buckets. (Del / Backspace)"/>
                                         <!-- FontSize set locally: the ribbon's "Button" style
                                              doesn't match DropDownButton. -->
                                         <DropDownButton Content="Export" FontSize="11" MinHeight="26">
@@ -466,7 +467,9 @@
                                                     Click="btn_stability_edit_Click"
                                                     Margin="0,0,6,6"
                                                     ToolTip.Tip="Open editor to delete individual captures"/>
-                                            <Button Content="Clear All" Click="btn_stability_clear_Click" Margin="0,0,6,6"/>
+                                            <Button x:Name="btn_stability_clear"
+                                                    Content="Clear All" Click="btn_stability_clear_Click" Margin="0,0,6,6"
+                                                    ToolTip.Tip="Delete all recorded captures and raw dots. (Del / Backspace)"/>
                                             <Button Content="Clear Dots" Click="btn_stability_clear_raw_Click" Margin="0,0,6,6"
                                                     ToolTip.Tip="Clear the temporary grey raw dots from the chart. Recorded captures are kept."/>
                                             <Button Content="Save…"     Click="btn_stability_save_Click"  Margin="0,0,6,6"/>
