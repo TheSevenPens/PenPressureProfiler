@@ -37,8 +37,8 @@
   <div class="row adjust">
     <label for="setting">Setting</label>
     <select id="setting">
-      <option value="min">Range min</option>
-      <option value="max">Range max</option>
+      <option value="center">Center</option>
+      <option value="width">Width</option>
       <option value="bucket">Bucket size</option>
     </select>
   </div>
@@ -49,9 +49,9 @@
       <option value="down">Decrease (−)</option>
     </select>
   </div>
-  <div class="hint adjust">One step per press: 0.5 gf (IAF) or 25 gf (Max) for the
-    range, the next bucket size for the bucket. Changing the range clears that
-    page's buckets, as in the app; the bucket size keeps them.</div>
+  <div class="hint adjust">One step per press. Center: 0.5 gf (IAF) or 25 gf (Max).
+    Width: 1 gf (IAF) or 50 gf (Max). Bucket: the next size. Changing center or
+    width clears that page's buckets, as in the app; the bucket size keeps them.</div>
   <div class="row">
     <label>App</label>
     <div class="status"><span id="dot" class="dot"></span><span id="status">Checking…</span></div>
@@ -116,7 +116,9 @@
 
     function showSettings(s) {
       $('target').value = s.target || 'iaf';
-      $('setting').value = s.setting || 'min';
+      // Keys from plugin 1.2 said "min" / "max"; the plugin migrates them to
+      // center / width the same way.
+      $('setting').value = ({ min: 'center', max: 'width' })[s.setting] || s.setting || 'center';
       $('direction').value = s.direction || 'up';
     }
 

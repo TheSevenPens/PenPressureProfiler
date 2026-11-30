@@ -361,8 +361,27 @@
                         <!-- ACCUMULATOR SETTINGS: range + bucket; shown only in Accumulator mode -->
                         <controls:RibbonGroup x:Name="group_accumulator_settings" Header="ANALYSIS" IsVisible="False">
                           <StackPanel Orientation="Horizontal" Spacing="18">
-                            <!-- Range: a two-handle slider (drag or scroll; changes
-                                 apply on release). Bucket: a segmented picker. -->
+                            <!-- Range as center + width (min = center − width/2,
+                                 max = center + width/2, cut off at 0 gf). Spinners:
+                                 type, click the arrows or scroll. Changing either
+                                 clears the accumulators. -->
+                            <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto"
+                                  ColumnSpacing="10" RowSpacing="4" VerticalAlignment="Center">
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Center"
+                                           Classes="reading-caption" VerticalAlignment="Center"/>
+                                <NumericUpDown Grid.Row="0" Grid.Column="1" x:Name="num_accum_center"
+                                               Width="120" FormatString="0.##"
+                                               ValueChanged="num_accum_center_Changed"
+                                               ToolTip.Tip="Middle of the range, in gf: put it where you expect the IAF (or max pressure). Scroll or use the arrows to step. Changing it clears the accumulators."/>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Width"
+                                           Classes="reading-caption" VerticalAlignment="Center"/>
+                                <NumericUpDown Grid.Row="1" Grid.Column="1" x:Name="num_accum_width"
+                                               Width="120" FormatString="0.##"
+                                               ValueChanged="num_accum_width_Changed"
+                                               ToolTip.Tip="Total width of the range, in gf: half below the center, half above (cut off at 0 gf). Changing it clears the accumulators."/>
+                            </Grid>
+                            <!-- Range: shown on a two-handle slider (display only;
+                                 set it with Center / Width). Bucket: a segmented picker. -->
                             <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto"
                                   ColumnSpacing="10" RowSpacing="2">
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Range"
@@ -370,7 +389,8 @@
                                            Margin="0,0,0,6"/>
                                 <controls:RangeSlider Grid.Row="0" Grid.Column="1"
                                                       x:Name="range_accum" Width="320" Unit="gf"
-                                                      ToolTip.Tip="Drag either handle, or scroll over the slider (Shift ×5). Changing the range clears the accumulators."/>
+                                                      IsHitTestVisible="False"
+                                                      ToolTip.Tip="The range set by Center and Width."/>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Bucket"
                                            Classes="reading-caption" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="4">
@@ -748,6 +768,8 @@
                             <TextBlock x:Name="txt_streamdeck_plugin" FontSize="15"
                                        VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </StackPanel>
+                        <TextBlock Classes="zune-label" TextWrapping="Wrap"
+                                   Text="To uninstall: in Stream Deck, open Preferences (gear icon) › Plugins, select PenPressureProfiler and uninstall it (the − / Uninstall button)."/>
                     </StackPanel>
 
                 </StackPanel>

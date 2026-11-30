@@ -28,35 +28,36 @@ public static class CaptureActions
     public const string Clear  = "clear";
     public const string ShowPage = "page.show";
 
-    // Accumulator settings (iaf / max only). One UI step per command: the range
-    // slider's snap step, or the next bucket size in the picker.
-    public const string RangeMinUp     = "range.min.increase";
-    public const string RangeMinDown   = "range.min.decrease";
-    public const string RangeMaxUp     = "range.max.increase";
-    public const string RangeMaxDown   = "range.max.decrease";
+    // Accumulator settings (iaf / max only). One UI step per command: the
+    // center / width spinner's increment, or the next bucket size in the picker.
+    public const string CenterUp       = "range.center.increase";
+    public const string CenterDown     = "range.center.decrease";
+    public const string WidthUp        = "range.width.increase";
+    public const string WidthDown      = "range.width.decrease";
     public const string BucketUp       = "bucket.increase";
     public const string BucketDown     = "bucket.decrease";
 
     public static readonly IReadOnlyList<string> All =
-        [Toggle, Start, Stop, Clear, ShowPage, RangeMinUp, RangeMinDown, RangeMaxUp, RangeMaxDown, BucketUp, BucketDown];
+        [Toggle, Start, Stop, Clear, ShowPage, CenterUp, CenterDown, WidthUp, WidthDown, BucketUp, BucketDown];
 
     /// <summary>For an accumulator-setting action: which setting and which way.</summary>
     public static (AccumulatorSetting Setting, int Direction)? AccumulatorAdjustment(string action) => action switch
     {
-        RangeMinUp   => (AccumulatorSetting.RangeMin, +1),
-        RangeMinDown => (AccumulatorSetting.RangeMin, -1),
-        RangeMaxUp   => (AccumulatorSetting.RangeMax, +1),
-        RangeMaxDown => (AccumulatorSetting.RangeMax, -1),
+        CenterUp     => (AccumulatorSetting.Center, +1),
+        CenterDown   => (AccumulatorSetting.Center, -1),
+        WidthUp      => (AccumulatorSetting.Width, +1),
+        WidthDown    => (AccumulatorSetting.Width, -1),
         BucketUp     => (AccumulatorSetting.BucketSize, +1),
         BucketDown   => (AccumulatorSetting.BucketSize, -1),
         _ => null,
     };
 }
 
-public enum AccumulatorSetting { RangeMin, RangeMax, BucketSize }
+public enum AccumulatorSetting { Center, Width, BucketSize }
 
-/// <summary>An accumulator page's range and bucket size (gf).</summary>
-public sealed record AccumulatorConfig(double Min, double Max, double Bucket);
+/// <summary>An accumulator page's range as set (center, width), the resulting
+/// min / max (cut off at 0 gf) and the bucket size, all in gf.</summary>
+public sealed record AccumulatorConfig(double Center, double Width, double Min, double Max, double Bucket);
 
 /// <summary>
 /// What the handler needs from the window. All members are called on the UI
@@ -176,7 +177,8 @@ public sealed class CaptureControlHandler : IControlHandler
     }
 
     /// <summary>{"page": "...", "capturing": {"iaf": bool, ...},
-    /// "accumulator": {"iaf": {"min","max","bucket"}, "max": {...}}}. Call on the UI thread.</summary>
+    /// "accumulator": {"iaf": {"center","width","min","max","bucket"}, "max": {...}}}.
+    /// Call on the UI thread.</summary>
     public JsonObject BuildState()
     {
         var capturing = new JsonObject();
@@ -185,7 +187,11 @@ public sealed class CaptureControlHandler : IControlHandler
         {
             capturing[t] = _surface.IsCapturing(t);
             if (_surface.GetAccumulatorConfig(t) is { } c)
-                accumulator[t] = new JsonObject { ["min"] = c.Min, ["max"] = c.Max, ["bucket"] = c.Bucket };
+                accumulator[t] = new JsonObject
+                {
+                    ["center"] = c.Center, ["width"] = c.Width,
+                    ["min"] = c.Min, ["max"] = c.Max, ["bucket"] = c.Bucket,
+                };
         }
         return new JsonObject
         {

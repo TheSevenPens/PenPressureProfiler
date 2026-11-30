@@ -300,13 +300,15 @@ public partial class MainWindow : Window
         _viewModeReady = true;
         ShowPivotPage();
 
+        // Saved center / width per page (iaf / max) → controller, before any data.
+        LoadSavedAccumRanges();
+
         // Accumulator MEASURE picker (IAF / Max pressure). IAF is the default.
         _suppressAccumConfig = true;
         // Bucket-size picker is populated from the active target's width set.
-        SyncAccumRangeSlider();
+        SyncAccumRangeControls();
         PopulateAccumBucketPicker(_accumulatorController.CurrentBucketWidths, _accumulatorController.BucketWidth);
         _suppressAccumConfig = false;
-        range_accum.RangeCommitted += range_accum_Committed;
 
         _metadata.Date = DateTime.Today.ToString("yyyy-MM-dd");
         _metadata.User = Environment.UserName.ToUpper().Trim();
@@ -1899,14 +1901,63 @@ public partial class MainWindow : Window
     // reconfigure (and clear) the counts we're about to load.
     private bool _suppressAccumConfig;
 
+    // ── Accumulator range as center + width ─────────────────────────────────
+    // Each page (iaf / max) keeps its own center and width. They're stored as
+    // set, not re-derived from the controller's min/max, because the range is
+    // cut off at 0 gf (center 2, width 10 → 0…7) and that cut mustn't change
+    // what the controls show. See AccumRange.
+    private readonly Dictionary<AccumTarget, (double Center, double Width)> _accumRange = new()
+    {
+        [AccumTarget.Iaf]         = (AccumRange.Iaf.DefaultCenter, AccumRange.Iaf.DefaultWidth),
+        [AccumTarget.MaxPressure] = (AccumRange.MaxPressure.DefaultCenter, AccumRange.MaxPressure.DefaultWidth),
+    };
+
+    private static string AccumRangeKey(AccumTarget t) => t == AccumTarget.MaxPressure ? "max" : "iaf";
+
+    /// <summary>Startup: applies the saved center / width of each page to the
+    /// controller (before any data exists, so nothing is lost).</summary>
+    private void LoadSavedAccumRanges()
+    {
+        var active = _accumulatorController.Target;
+        foreach (var t in new[] { AccumTarget.Iaf, AccumTarget.MaxPressure })
+        {
+            if (_userSettings.AccumulatorRanges?.GetValueOrDefault(AccumRangeKey(t)) is not { } saved) continue;
+            var spec = AccumRange.For(t);
+            var cw = (AccumRange.ClampCenter(spec, saved.Center), AccumRange.ClampWidth(spec, saved.Width));
+            _accumRange[t] = cw;
+            var (min, max) = AccumRange.ToMinMax(cw.Item1, cw.Item2);
+            _accumulatorController.SetTarget(t);
+            _accumulatorController.Configure(min, max, _accumulatorController.BucketWidth);
+        }
+        _accumulatorController.SetTarget(active);
+    }
+
+    private void SaveAccumRange(AccumTarget t)
+    {
+        var (center, width) = _accumRange[t];
+        _userSettings.AccumulatorRanges ??= new();
+        _userSettings.AccumulatorRanges[AccumRangeKey(t)] = new AccumRangeSetting { Center = center, Width = width };
+        _userSettings.Save();
+    }
+
+    /// <summary>After loading an accumulator file: take each loaded page's
+    /// center / width from its min/max (files keep min/max) and save them.</summary>
+    private void AdoptLoadedAccumRange(AccumTarget t)
+    {
+        var (min, max, _) = _accumulatorController.GetConfig(t);
+        _accumRange[t] = AccumRange.FromMinMax(min, max);
+        SaveAccumRange(t);
+    }
+
     private void ApplyAccumulatorConfig()
     {
         if (_suppressAccumConfig) return;
         if (seg_accum_bucket is null || range_accum is null) return;
 
-        double min = range_accum.LowerValue;
-        double max = range_accum.UpperValue;
-        if (max <= min) return;   // the slider keeps a gap, but be safe
+        var target = _accumulatorController.Target;
+        var (center, rangeWidth) = _accumRange[target];
+        var (min, max) = AccumRange.ToMinMax(center, rangeWidth);
+        if (max <= min) return;
 
         double width = ParseBucketLabel(seg_accum_bucket.SelectedItem as string,
                                         fallback: _accumulatorController.BucketWidth);
@@ -1917,6 +1968,7 @@ public partial class MainWindow : Window
                       && Math.Abs(max - _accumulatorController.MaxGf) < 1e-9;
         if (rangeSame) _accumulatorController.SetWidth(width);
         else           _accumulatorController.Configure(min, max, width);
+        UpdateAccumRangeDisplay();
         RaiseRemoteStateChanged();   // remote keys show range / bucket
 
         if (!_accumReady) return;   // plots not initialised yet (early OnOpened)
@@ -1925,22 +1977,68 @@ public partial class MainWindow : Window
         UpdateAccumulatorData();
     }
 
-    // The range slider commits on release (a range change clears the data);
-    // hooked up in the constructor since RangeCommitted is a plain CLR event.
-    private void range_accum_Committed(object? sender, EventArgs e)
-        => ApplyAccumulatorConfig();
+    private void num_accum_center_Changed(object? sender, NumericUpDownValueChangedEventArgs e)
+        => OnAccumRangeControlChanged(isCenter: true, e.NewValue);
+
+    private void num_accum_width_Changed(object? sender, NumericUpDownValueChangedEventArgs e)
+        => OnAccumRangeControlChanged(isCenter: false, e.NewValue);
+
+    private void OnAccumRangeControlChanged(bool isCenter, decimal? value)
+    {
+        if (_suppressAccumConfig || value is not { } v) return;
+        var target = _accumulatorController.Target;
+        var spec = AccumRange.For(target);
+        var (center, width) = _accumRange[target];
+        if (isCenter) center = AccumRange.ClampCenter(spec, (double)v);
+        else          width  = AccumRange.ClampWidth(spec, (double)v);
+        if ((center, width) == _accumRange[target]) return;
+        _accumRange[target] = (center, width);
+        SaveAccumRange(target);
+        ApplyAccumulatorConfig();
+    }
+
+    /// <summary>Steps the active page's center or width by one UI step (the
+    /// spinner's increment), as the spinner arrows would. Returns false at a
+    /// limit. Used by remote control.</summary>
+    private bool StepAccumRange(bool center, int direction)
+    {
+        var target = _accumulatorController.Target;
+        var spec = AccumRange.For(target);
+        var (c, w) = _accumRange[target];
+        double? next = center ? AccumRange.StepCenter(spec, c, direction) : AccumRange.StepWidth(spec, w, direction);
+        if (next is not { } n) return false;
+        (center ? num_accum_center : num_accum_width).Value = (decimal)n;   // → ValueChanged → apply
+        return true;
+    }
 
     private void seg_accum_bucket_Changed(object? sender, SelectionChangedEventArgs e)
         => ApplyAccumulatorConfig();
 
-    // Slider scale and snap step per measure. The scale grows to fit a loaded
-    // file whose range is wider (see SyncAccumRangeSlider).
+    // Slider display scale per measure. The scale grows to fit a range that is
+    // wider (a loaded file, or center + width/2 past the end).
     private static (double Min, double Max, double Step) AccumSliderScale(AccumTarget target)
         => target == AccumTarget.MaxPressure ? (0, 1000, 25) : (0, 30, 0.5);
 
-    /// <summary>Points the range slider at the active measure's range. Caller
-    /// manages <see cref="_suppressAccumConfig"/>.</summary>
-    private void SyncAccumRangeSlider()
+    /// <summary>Points the center / width spinners and the range display at the
+    /// active measure. Caller manages <see cref="_suppressAccumConfig"/>.</summary>
+    private void SyncAccumRangeControls()
+    {
+        var target = _accumulatorController.Target;
+        var spec = AccumRange.For(target);
+        var (center, width) = _accumRange[target];
+        num_accum_center.Minimum   = (decimal)spec.CenterMin;
+        num_accum_center.Maximum   = (decimal)spec.CenterMax;
+        num_accum_center.Increment = (decimal)spec.CenterStep;
+        num_accum_center.Value     = (decimal)center;
+        num_accum_width.Minimum    = (decimal)spec.WidthMin;
+        num_accum_width.Maximum    = (decimal)spec.WidthMax;
+        num_accum_width.Increment  = (decimal)spec.WidthStep;
+        num_accum_width.Value      = (decimal)width;
+        UpdateAccumRangeDisplay();
+    }
+
+    /// <summary>Shows the controller's current range on the (display-only) slider.</summary>
+    private void UpdateAccumRangeDisplay()
     {
         var (min, max, step) = AccumSliderScale(_accumulatorController.Target);
         (min, max) = RangeMath.EnsureContains(min, max,
@@ -1966,7 +2064,7 @@ public partial class MainWindow : Window
     private void SyncAccumUiToActiveTarget()
     {
         _suppressAccumConfig = true;
-        SyncAccumRangeSlider();
+        SyncAccumRangeControls();
         PopulateAccumBucketPicker(_accumulatorController.CurrentBucketWidths, _accumulatorController.BucketWidth);
         _suppressAccumConfig = false;
 
@@ -2326,6 +2424,7 @@ public partial class MainWindow : Window
                     if (ParseAccumTarget(ts.Target) is not { } t) continue;
                     _accumulatorController.ImportLayouts(t, ts.MinGf, ts.MaxGf, ts.SelectedWidth,
                                                         ToLayoutCounts(ts.Layouts));
+                    AdoptLoadedAccumRange(t);
                 }
                 if (ParseAccumTarget(snap.ActiveTarget) is { } active)
                     _accumulatorController.SetTarget(active);
@@ -2336,6 +2435,7 @@ public partial class MainWindow : Window
                 _accumulatorController.SetTarget(AccumTarget.Iaf);
                 _accumulatorController.ImportLayouts(AccumTarget.Iaf, snap.MinGf, snap.MaxGf,
                     snap.SelectedWidth, ToLayoutCounts(snap.Layouts ?? []));
+                AdoptLoadedAccumRange(AccumTarget.Iaf);
             }
 
             // Show the loaded file's active measure in the navigation (iaf / max).
@@ -2343,7 +2443,7 @@ public partial class MainWindow : Window
 
             // Sync the range / bucket pickers + labels WITHOUT reconfiguring.
             _suppressAccumConfig = true;
-            SyncAccumRangeSlider();
+            SyncAccumRangeControls();
             PopulateAccumBucketPicker(_accumulatorController.CurrentBucketWidths, _accumulatorController.BucketWidth);
             _suppressAccumConfig = false;
             RaiseRemoteStateChanged();   // loaded range / bucket

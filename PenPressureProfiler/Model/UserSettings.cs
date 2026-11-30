@@ -9,6 +9,13 @@ namespace PenPressureProfiler.Model;
 /// saving never throw: a missing, unreadable or corrupt file just yields
 /// defaults, and a failed save is ignored (a preference is not worth a crash).
 /// </summary>
+/// <summary>A saved accumulator range as center and width (gf).</summary>
+public sealed class AccumRangeSetting
+{
+    [JsonPropertyName("center")] public double Center { get; set; }
+    [JsonPropertyName("width")]  public double Width  { get; set; }
+}
+
 public sealed class UserSettings
 {
     public static readonly string DefaultPath = Path.Combine(
@@ -45,6 +52,12 @@ public sealed class UserSettings
     [JsonIgnore]
     public int EffectiveRemoteControlPort =>
         RemoteControlPort is >= 1024 and <= 65535 ? RemoteControlPort.Value : DefaultRemoteControlPort;
+
+    /// <summary>Accumulator range per page, keyed "iaf" / "max". Missing → the
+    /// page's default (see <see cref="AccumRange"/>). Earlier versions didn't
+    /// save the range at all, so there is nothing older to migrate.</summary>
+    [JsonPropertyName("accumulatorRanges")]
+    public Dictionary<string, AccumRangeSetting>? AccumulatorRanges { get; set; }
 
     public static UserSettings Load(string? path = null)
     {
