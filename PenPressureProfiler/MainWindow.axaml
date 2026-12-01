@@ -532,7 +532,7 @@
                                 <!-- Per-bucket accumulator table. Its status (samples,
                                      running/stopped) and Copy/Save/Load live in the
                                      ribbon's RESULTS group. -->
-                                <controls:CaptureListSection Header="BUCKETS">
+                                <controls:CaptureListSection Header="BUCKETS" DockPanel.Dock="Left" Width="430">
                                     <controls:CaptureListSection.Meta>
                                         <!-- Fixed, compact columns (shared with the row template below) so the
                                              numbers sit close to their force label. -->
@@ -593,6 +593,30 @@
                                         </ListBox>
                                     </controls:CaptureListSection.Body>
                                 </controls:CaptureListSection>
+
+                                <!-- Range overview: where the range sits on the full
+                                     scale and how % at-or-over runs through it, in three
+                                     drawings picked by the tab strip (remembered in
+                                     UserSettings.RangeOverviewTab). Fills the space right
+                                     of the table; refreshed with it (UpdateAccumulatorData). -->
+                                <DockPanel Margin="24,0,0,0" MaxWidth="1100" HorizontalAlignment="Left">
+                                    <ListBox x:Name="seg_range_overview" DockPanel.Dock="Top"
+                                             Classes="segmented" HorizontalAlignment="Left"
+                                             SelectionMode="AlwaysSelected" Margin="0,0,0,8"
+                                             SelectionChanged="seg_range_overview_Changed"
+                                             ToolTip.Tip="How to draw the range overview. The choice is remembered.">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <TextBlock Text="{Binding}" FontSize="14"/>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <controls:RangeOverviewChart x:Name="chart_range_overview"
+                                                                     Height="400" VerticalAlignment="Top"/>
+                                    </ScrollViewer>
+                                </DockPanel>
 
                         </DockPanel>
 

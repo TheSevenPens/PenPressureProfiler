@@ -59,6 +59,11 @@ public sealed class UserSettings
     [JsonPropertyName("accumulatorRanges")]
     public Dictionary<string, AccumRangeSetting>? AccumulatorRanges { get; set; }
 
+    /// <summary>The iaf / max range overview tab: "zoom", "curve" or "minimap".
+    /// Read it through <see cref="RangeOverviewVariantNames.Parse"/>.</summary>
+    [JsonPropertyName("rangeOverviewTab")]
+    public string? RangeOverviewTab { get; set; }
+
     public static UserSettings Load(string? path = null)
     {
         try

@@ -33,6 +33,12 @@
                     <SolidColorBrush x:Key="PivotInactiveBrush"    Color="#BBBBBB"/>
                     <SolidColorBrush x:Key="SubtleHoverBrush"      Color="#10000000"/>
                     <SolidColorBrush x:Key="CardDeleteBrush"       Color="#9CA3AF"/>
+                    <!-- Range overview chart (iaf / max): see RangeOverviewChart. -->
+                    <SolidColorBrush x:Key="RangeChartBackgroundBrush" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="RangeChartTrackBrush"      Color="#F3F4F6"/>
+                    <SolidColorBrush x:Key="RangeUnderBrush"           Color="#2563EB"/>
+                    <SolidColorBrush x:Key="RangeOverBrush"            Color="#D97706"/>
+                    <SolidColorBrush x:Key="RangeMidBrush"             Color="#E5E7EB"/>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="RibbonBackgroundBrush" Color="#2A2A2A"/>
@@ -45,6 +51,11 @@
                     <SolidColorBrush x:Key="PivotInactiveBrush"    Color="#5A5A5A"/>
                     <SolidColorBrush x:Key="SubtleHoverBrush"      Color="#18FFFFFF"/>
                     <SolidColorBrush x:Key="CardDeleteBrush"       Color="#9CA3AF"/>
+                    <SolidColorBrush x:Key="RangeChartBackgroundBrush" Color="#1F1F1F"/>
+                    <SolidColorBrush x:Key="RangeChartTrackBrush"      Color="#2A2A2A"/>
+                    <SolidColorBrush x:Key="RangeUnderBrush"           Color="#3B82F6"/>
+                    <SolidColorBrush x:Key="RangeOverBrush"            Color="#D97706"/>
+                    <SolidColorBrush x:Key="RangeMidBrush"             Color="#3A3A3A"/>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 

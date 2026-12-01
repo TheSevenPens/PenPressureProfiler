@@ -218,6 +218,7 @@ public partial class MainWindow : Window
 
         InitializeComponent();
         InitThemePicker();
+        InitRangeOverviewTabs();
         InitHotkeyList();
         UpdateCaptureIndicators();
         // The pivot's first SelectionChanged fires inside InitializeComponent,
@@ -1011,11 +1012,13 @@ public partial class MainWindow : Window
         if (reading_phys_pressure is null) return;   // pre-XAML-load guard
 
         IBrush? tint = null;
+        _accumPenOver = false;
         if (penPresent && _accumulatorView)
         {
             // Keep the Max-pressure threshold current (IAF's is fixed at 1).
             _accumulatorController.MaxRawPressure = _penManager.MaxPressure;
-            tint = _accumulatorController.IsAtOrOver(rawPressure) ? AccumRowHighOn : AccumRowLowOn;
+            _accumPenOver = _accumulatorController.IsAtOrOver(rawPressure);
+            tint = _accumPenOver ? AccumRowHighOn : AccumRowLowOn;
         }
 
         reading_pressure_raw.ValueBackground    = tint;
@@ -2165,15 +2168,77 @@ public partial class MainWindow : Window
         reading_accum_samples.Value = _accumulatorController.TotalSamples.ToString("N0");
 
         UpdateAccumulatorTable();
+        UpdateRangeOverview();
+    }
+
+    // ── Range overview chart (right of the BUCKETS table) ────────────────────
+
+    private static readonly RangeOverviewVariant[] RangeOverviewTabs =
+        [RangeOverviewVariant.ZoomStrip, RangeOverviewVariant.Curve, RangeOverviewVariant.Minimap];
+    private bool _suppressRangeOverviewSave;
+
+    /// <summary>Fills the range overview tab strip and selects the saved tab.</summary>
+    private void InitRangeOverviewTabs()
+    {
+        var saved = RangeOverviewVariantNames.Parse(_userSettings.RangeOverviewTab);
+        _suppressRangeOverviewSave = true;
+        seg_range_overview.ItemsSource  = RangeOverviewTabs.Select(v => v.ToLabel()).ToList();
+        seg_range_overview.SelectedItem = saved.ToLabel();
+        _suppressRangeOverviewSave = false;
+        chart_range_overview.Variant = saved;
+    }
+
+    private void seg_range_overview_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (seg_range_overview.SelectedItem is not string label) return;
+        var v = RangeOverviewTabs.FirstOrDefault(t => t.ToLabel() == label);
+        chart_range_overview.Variant = v;
+        if (_suppressRangeOverviewSave || _userSettings.RangeOverviewTab == v.ToName()) return;
+        _userSettings.RangeOverviewTab = v.ToName();
+        _userSettings.Save();
+    }
+
+    // Whether the pen is at-or-over the active threshold right now (colours the
+    // needle's dot). Set from the pen tick in ApplyAccumulatorPressureTint.
+    private bool _accumPenOver;
+
+    /// <summary>Hands the range overview chart a fresh snapshot of the active page.</summary>
+    private void UpdateRangeOverview()
+    {
+        if (chart_range_overview is null || !_accumulatorView) return;
+        var c = _accumulatorController;
+        var target = c.Target;
+        var (min, max, step) = AccumSliderScale(target);
+        (min, max) = RangeMath.EnsureContains(min, max, c.MinGf, c.MaxGf, step);
+        int n = c.BucketCount;
+        int? last = c.LastChanged switch
+        {
+            AccumulatorController.ChangedKind.Below  => -1,
+            AccumulatorController.ChangedKind.Above  => n,
+            AccumulatorController.ChangedKind.Bucket => c.LastBucket,
+            _                                        => null,
+        };
+        chart_range_overview.Data = new RangeOverviewData(
+            Title: target == AccumTarget.MaxPressure ? "MAX" : "IAF",
+            ScaleMin: min, ScaleMax: max,
+            MinGf: c.MinGf, MaxGf: c.MaxGf, CenterGf: _accumRange[target].Center, BucketWidth: c.BucketWidth,
+            Under: c.UnderCounts.ToArray(), Over: c.AtOrOverCounts.ToArray(),
+            BelowUnder: c.BelowUnder, BelowOver: c.BelowAtOrOver,
+            AboveUnder: c.AboveUnder, AboveOver: c.AboveAtOrOver,
+            LastIndex: last,
+            CurrentGf: _scaleManager.IsReading ? _physicalPressure : null,
+            CurrentOver: _accumPenOver,
+            Decimals: target == AccumTarget.MaxPressure ? 0 : 2);
     }
 
     private static readonly IBrush AccumRowEven     = Brushes.White;
     private static readonly IBrush AccumRowOdd      = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xF0, 0xF0, 0xF0));
     private static readonly IBrush AccumCellChanged = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xFF, 0xE0, 0xB2));
     // Settled-row tints (once a row has enough samples): very light blue when the
-    // pen is mostly off, very light purple when mostly on.
+    // pen is mostly under the threshold, very light amber when mostly at-or-over.
+    // Blue / amber (not blue / purple) so red-green colour-blind users can tell them apart.
     private static readonly IBrush AccumRowLowOn    = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xDB, 0xEA, 0xFE));   // ≤20% on
-    private static readonly IBrush AccumRowHighOn   = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xED, 0xE9, 0xFE));   // ≥80% on
+    private static readonly IBrush AccumRowHighOn   = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xFE, 0xF3, 0xC7));   // ≥80% on
     private const long   AccumRowSettledMin = 50;   // min total samples before tinting
     private const double AccumRowLowOnPct   = 20.0;
     private const double AccumRowHighOnPct  = 80.0;

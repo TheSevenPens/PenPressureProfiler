@@ -310,8 +310,36 @@ Out-of-range samples appear in dedicated **`< min`** and **`≥ max`** rows.
 
 Rows with **≥ 50** total samples are tinted by their **%** — **≤ 20%** (mostly
 under) shows a very light blue, **≥ 80%** (mostly at-or-over) a very light
-purple; other rows use plain zebra striping. The cell that just changed is
-highlighted orange.
+amber; other rows use plain zebra striping. The cell that just changed is
+highlighted orange. (Blue and amber, rather than blue and purple, stay distinct
+for red-green colour-blind readers.)
+
+### Range overview (right of the table)
+
+To the right of the BUCKETS table is a live **range overview**: where your
+focus range sits on the full force scale (0–30 gf for IAF, 0–1000 gf for Max,
+wider if the range goes past it), and how **% at-or-over** runs through it.
+Pick one of three drawings with the tabs above it; the app remembers your
+choice.
+
+- **Zoom strip** — a thin full-scale track with the range outlined and painted
+  bucket by bucket, opening (funnel) into a strip with one cell per bucket,
+  coloured by % at-or-over and labelled when wide enough. A bar underneath
+  shows how many samples fell below, within and above the range.
+- **Curve** — % at-or-over per bucket plotted on the full-scale axis, dot size
+  by sample count; the range is a shaded band.
+- **Minimap** — a small full-scale bar with the range on it, over a stacked
+  histogram of under (blue) and at-or-over (amber) counts per bucket.
+
+Colours run **blue** (mostly under) → **grey** (50%) → **amber** (mostly
+at-or-over). Outside the range the app keeps only one total for each side, so
+the below / above zones are drawn as single **hatched** blocks. The
+**50% crossing** — where % at-or-over first rises through 50%, interpolated
+between the two bucket centres (buckets with fewer than 15 samples are
+skipped) — is marked and printed in gf. The current scale reading shows as a
+needle whose dot is blue (pen under the threshold) or amber (at or over). The
+cell the last sample landed in is outlined. Hover a cell, dot or bar for its
+under / over counts.
 
 ### Removing noisy buckets
 
@@ -333,7 +361,7 @@ deleted counts are gone — but you can always **Start** again to re-accumulate.
 While Accumulator mode is active, the ribbon's **PEN PRESSURE** and **SCALE
 PRESSURE** value readouts are tinted by the current under/at-or-over
 classification — **very light blue** when the pen reading is **under** the active
-target's threshold, **very light purple** when **at or over** it (the same colours
+target's threshold, **very light amber** when **at or over** it (the same colours
 as the BUCKETS rows). It tracks live as you press, so you can watch the readouts
 flip the instant the pen crosses the threshold. The tint clears when you leave
 Accumulator mode or lift the pen.

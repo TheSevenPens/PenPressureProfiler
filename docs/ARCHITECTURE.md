@@ -53,6 +53,7 @@ PenPressureProfiler/
 │   ├── CaptureListSection.cs         # title/actions/meta/list card frame
 │   ├── SortToggleButton.cs           # ↑/↓ Force toggle
 │   ├── ChartTheme.cs                 # per-AvaPlot bg + axis/grid colours
+│   ├── RangeOverviewChart.cs         # iaf / max range overview (Zoom strip / Curve / Minimap), drawn in Render()
 │   └── ChartImage.cs                 # render a chart to PNG / clipboard (Win32 CF_DIB + PNG)
 │
 ├── ViewModels/                   # namespace .ViewModels — list-row VMs
@@ -77,6 +78,7 @@ PenPressureProfiler/
     ├── PenSample.cs / ScaleSample.cs / PenReadingData.cs
     ├── ScaleRecord.cs / ScaleParsedLine.cs / ScaleLineParser.cs
     ├── MovingAverage.cs
+    ├── RangeOverview.cs              # range overview snapshot + maths (crossing, ticks, colour)
     └── AppOptions.cs                 # Tools ▸ Options settings (scale-lag, proximity gate)
 ```
 
@@ -239,7 +241,7 @@ The controller exposes:
 - `IsAtOrOver(raw)` — classifies a raw pen pressure against the active target's
   threshold. Besides driving accumulation, `MainWindow.ApplyAccumulatorPressureTint`
   uses it each pen tick to tint the ribbon PEN/SCALE PRESSURE readouts (blue =
-  under, purple = at-or-over) while Accumulator mode is active;
+  under, amber = at-or-over) while Accumulator mode is active;
 - `ClearBucket(i)` / `ClearBelow()` / `ClearAbove()` — zero one bucket's (or an
   out-of-range region's) counts in the **selected width layout**, for noise
   cleanup. Wired to right-click on a chart node (`TryDeleteAccumulatorNodeAt`,
