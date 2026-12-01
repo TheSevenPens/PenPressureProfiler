@@ -44,8 +44,13 @@ public sealed class RangeOverviewChart : Control
     private const double PadX      = 12;    // card inner padding
     private const double HeaderH   = 30;    // title row above the figure
     private const double L = 8, R = 8;      // figure side margins (as the mockup)
-    private const double FigH_A    = 250;
-    private const double FigH_BC   = 300;
+    private const double FigH_A    = 250;   // Zoom strip figure height at the minimum cell height
+    private const double ZoomCellH = 58, ZoomCellMaxH = 130;   // Zoom strip bucket-cell height range
+    private const double ShareBarH = 44;
+    private double _zh = ZoomCellH;
+    private const double FigH_BC   = 300;   // Curve / Minimap minimum figure height
+    private const double FigH_Max  = 620;   // …and maximum, so a tall window doesn't over-stretch them
+    private const double LegendReserve = 60;
     private const string FontName  = "Segoe UI,sans-serif";
 
     // Per-render state.
@@ -81,7 +86,12 @@ public sealed class RangeOverviewChart : Control
         DrawHeader();
 
         _oy = HeaderH + 6;
-        double figH = Variant == RangeOverviewVariant.ZoomStrip ? FigH_A : FigH_BC;
+        // Curve / Minimap grow into the height they're given (room kept for the
+        // legend). The Zoom strip grows only its bucket cells (half the spare height).
+        _zh = Math.Clamp(ZoomCellH + (Bounds.Height - _oy - FigH_A - ShareBarH - LegendReserve) / 2, ZoomCellH, ZoomCellMaxH);
+        double figH = Variant == RangeOverviewVariant.ZoomStrip
+            ? FigH_A + (_zh - ZoomCellH)
+            : Math.Clamp(Bounds.Height - _oy - LegendReserve, FigH_BC, FigH_Max);
         double after;
         using (ctx.PushTransform(Matrix.CreateTranslation(_ox, _oy)))
         {
@@ -259,7 +269,8 @@ public sealed class RangeOverviewChart : Control
         Axis(ty + th + 8);
 
         // (2) funnel
-        const double zy = 128, zh = 58, g = 6;
+        const double zy = 128, g = 6;
+        double zh = _zh;
         double ew = Math.Min(78, W * 0.11);
         double z0 = L + ew + g, z1 = W - R - ew - g;
         double ZX(double gf) => z0 + (gf - d.MinGf) / (d.MaxGf - d.MinGf) * (z1 - z0);

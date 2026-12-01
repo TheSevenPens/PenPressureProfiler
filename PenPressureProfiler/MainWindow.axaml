@@ -599,7 +599,9 @@
                                      drawings picked by the tab strip (remembered in
                                      UserSettings.RangeOverviewTab). Fills the space right
                                      of the table; refreshed with it (UpdateAccumulatorData). -->
-                                <DockPanel Margin="24,0,0,0" MaxWidth="1100" HorizontalAlignment="Left">
+                                <!-- Stretch, not Left: the chart has no natural width, so a
+                                     Left-aligned panel shrank to the tab strip's width. -->
+                                <DockPanel Margin="24,0,0,0" HorizontalAlignment="Stretch">
                                     <ListBox x:Name="seg_range_overview" DockPanel.Dock="Top"
                                              Classes="segmented" HorizontalAlignment="Left"
                                              SelectionMode="AlwaysSelected" Margin="0,0,0,8"
@@ -613,8 +615,11 @@
                                     </ListBox>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled">
+                                        <!-- Fills the pane; scrolls only below its MinHeight. -->
                                         <controls:RangeOverviewChart x:Name="chart_range_overview"
-                                                                     Height="400" VerticalAlignment="Top"/>
+                                                                     MinHeight="400"
+                                                                     HorizontalAlignment="Stretch"
+                                                                     VerticalAlignment="Stretch"/>
                                     </ScrollViewer>
                                 </DockPanel>
 
