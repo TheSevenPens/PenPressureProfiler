@@ -2192,7 +2192,11 @@ public partial class MainWindow : Window
     {
         if (seg_range_overview.SelectedItem is not string label) return;
         var v = RangeOverviewTabs.FirstOrDefault(t => t.ToLabel() == label);
-        chart_range_overview.Variant = v;
+        if (chart_range_overview.Variant != v)
+        {
+            chart_range_overview.Variant = v;
+            RaiseRemoteStateChanged();   // the Stream Deck overview key shows the tab
+        }
         if (_suppressRangeOverviewSave || _userSettings.RangeOverviewTab == v.ToName()) return;
         _userSettings.RangeOverviewTab = v.ToName();
         _userSettings.Save();

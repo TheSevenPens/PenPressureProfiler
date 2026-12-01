@@ -341,6 +341,10 @@ needle whose dot is blue (pen under the threshold) or amber (at or over). The
 cell the last sample landed in is outlined. Hover a cell, dot or bar for its
 under / over counts.
 
+With the Stream Deck plugin, an **Overview Chart** key cycles the tabs
+(Zoom strip → Curve → Minimap) on whichever of IAF or Max is showing, and shows
+the current one (see [streamdeck-plugin/README.md](../streamdeck-plugin/README.md)).
+
 ### Removing noisy buckets
 
 To clean up a stray reading, **delete a bucket's data**:

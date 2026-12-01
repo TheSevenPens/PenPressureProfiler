@@ -46,7 +46,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 {"type": "hello", "protocol": 1, "app": "PenPressureProfiler", "version": "1.27.0",
  "actions": ["capture.toggle", "capture.start", "capture.stop", "clear", "page.show",
              "range.center.increase", "range.center.decrease", "range.width.increase",
-             "range.width.decrease", "bucket.increase", "bucket.decrease"],
+             "range.width.decrease", "bucket.increase", "bucket.decrease", "overview.cycle"],
  "targets": ["iaf", "max", "response", "timeseries"]}
 
 {"type": "result", "id": "17", "ok": true}
@@ -55,7 +55,8 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 {"type": "state", "page": "iaf",
  "capturing": {"iaf": true, "max": false, "response": false, "timeseries": false},
  "accumulator": {"iaf": {"center": 5, "width": 10, "min": 0, "max": 10, "bucket": 0.5},
-                 "max": {"center": 250, "width": 500, "min": 0, "max": 500, "bucket": 25}}}
+                 "max": {"center": 250, "width": 500, "min": 0, "max": 500, "bucket": 25}},
+ "overview": "zoom"}
 ```
 
 - `hello` is sent once per WebSocket connection. `protocol` changes only for
@@ -77,6 +78,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 | `range.center.increase` / `range.center.decrease` | iaf / max only. **`target` is optional here**: omit it (or send `"current"`) to act on whichever of iaf / max is showing, without switching pages; if neither is showing the command fails (`ok: false`). With an explicit target it switches to that page first, like other commands. Move the accumulator range's center one step (0.5 gf on iaf, 25 gf on max; limits 0–30 / 0–1000 gf), like the Center spinner's arrows. **Clears that page's accumulated buckets** (all bucket sizes), exactly like changing it in the app. |
 | `range.width.increase` / `range.width.decrease` | Same for the width (1 gf on iaf, 50 gf on max; limits 1–30 / 50–1000 gf). **Clears that page's buckets.** |
 | `bucket.increase` / `bucket.decrease` | iaf / max only; `target` optional, as for center. Select the next larger / smaller bucket size in the picker (iaf 0.1, 0.2, 0.25, 0.5, 1 gf; max 5, 10, 25, 50, 100, 200 gf). **Keeps the data**: every bucket size is accumulated at once. |
+| `overview.cycle` | iaf / max only; `target` optional, as for center. Show the next range overview chart tab: Zoom strip → Curve → Minimap → Zoom strip, exactly like clicking the tab (saved as `rangeOverviewTab` in settings.json). One setting shared by both pages. Data is untouched. |
 
 Targets: `iaf`, `max`, `response`, `timeseries`. **Every command targets a
 page** (the accumulator-setting commands may instead act on the visible iaf /
@@ -97,6 +99,10 @@ the center stays where it was put. A setting command at a limit returns
 `ok: false` with the reason, and nothing changes. (Protocol clients from before
 this change used `range.min.*` / `range.max.*`; those are gone and now return
 "Unknown action".)
+
+`state.overview` is the range overview chart tab shown on the iaf / max pages:
+`"zoom"`, `"curve"` or `"minimap"`. It changes on `overview.cycle` and when the
+tab is clicked in the app.
 
 ### How `capturing` maps to the app
 

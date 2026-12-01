@@ -7,14 +7,16 @@ They talk to the app's localhost control server
 ## Actions
 
 All actions are under **PenPressureProfiler** in the Stream Deck action list.
-Each has a **Page** drop-down in its settings: IAF, Max, Response or Time
-Series. A key title shows the page.
+Capture, Page and Clear have a **Page** drop-down in their settings: IAF, Max,
+Response or Time Series. A key title shows the page. Adjust and Overview Chart
+follow whichever of IAF or Max is showing.
 
 | Action      | Press | Key look |
 |-------------|-------|----------|
 | **Capture** | Start/stop capture on that page. Switches the app to the page first. | Grey ring + red dot when idle; red **REC** while that page is capturing (from any source: mouse, Space, another key). |
 | **Page**    | Switch the app to that page. | Window outline; turns blue and filled while that page is showing (however you got there: mouse, keyboard or a key). |
 | **Adjust**  | Acts on **whichever of IAF or Max is showing**: no Page setting, and it never switches pages. Settings: **Setting** (Center, Width, Bucket size) and **Direction** (+ / −). One step per press: center 0.5 gf (IAF) / 25 gf (Max), width 1 gf / 50 gf, bucket the next size. **Changing center or width clears that page's accumulated buckets** (same as in the app); changing the bucket size keeps them. Older keys migrate automatically: 1.2's Range min / Range max become Center / Width (same direction), and a stored page is dropped. | Blue ▲ / orange ▼ arrow; title shows the visible page, setting and value, e.g. "IAF Ctr / 5 gf" or "Max Ctr / 250 gf", live. On other pages it's dimmed ("Ctr / –") and pressing shows ⚠. ⚠ at a limit too. |
+| **Overview Chart** | Acts on **whichever of IAF or Max is showing** (no settings; never switches pages). Each press shows the next range overview chart: Zoom strip → Curve → Minimap → Zoom strip, the same as clicking the tabs in the app (and saved the same way, so both stay in sync). | Heat strip over an S-curve; title shows the current chart ("Zoom strip", "Curve", "Minimap"), live. On other pages it's dimmed ("Chart / –") and pressing shows ⚠. |
 | **Clear**   | That page's Clear (accumulator buckets on IAF/Max, all captures on Response/Time Series). Switches to the page first. | Trash can; a ✓ flashes on success. |
 
 When the app isn't running (or the port is wrong) keys dim, their title reads

@@ -160,6 +160,14 @@ public class RangeOverviewMathTests
         => Assert.Equal(v, RangeOverviewVariantNames.Parse(v.ToName()));
 
     [Fact]
+    public void Next_cycles_zoom_curve_minimap()
+    {
+        Assert.Equal(RangeOverviewVariant.Curve, RangeOverviewVariant.ZoomStrip.Next());
+        Assert.Equal(RangeOverviewVariant.Minimap, RangeOverviewVariant.Curve.Next());
+        Assert.Equal(RangeOverviewVariant.ZoomStrip, RangeOverviewVariant.Minimap.Next());
+    }
+
+    [Fact]
     public void Data_totals()
     {
         var d = new RangeOverviewData("t", 0, 1000, 250, 550, 400, 100,

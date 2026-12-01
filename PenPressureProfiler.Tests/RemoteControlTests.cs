@@ -168,6 +168,19 @@ internal sealed class FakeSurface : ICaptureSurface
         return null;
     }
 
+    // Range overview tab (one setting for both pages).
+    public RangeOverviewVariant Overview = RangeOverviewVariant.ZoomStrip;
+    public readonly List<string> OverviewCycles = [];
+    public string RangeOverviewTab => Overview.ToName();
+
+    public string? CycleRangeOverview()
+    {
+        OverviewCycles.Add(Page);
+        Overview = Overview.Next();
+        Raise();
+        return null;
+    }
+
     public event EventHandler? StateChanged;
     public void Raise() => StateChanged?.Invoke(this, EventArgs.Empty);
 }
@@ -348,6 +361,72 @@ public class CaptureControlHandlerTests
         Assert.False(Run(action, null).Ok);
         Assert.False(Run(action, "current").Ok);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("current")]
+    public void Overview_cycle_without_target_cycles_on_the_visible_page(string? target)
+    {
+        _s.Page = "iaf";
+        Assert.True(Run(CaptureActions.OverviewCycle, target).Ok);
+        Assert.Equal(["iaf"], _s.OverviewCycles);
+        Assert.Equal(RangeOverviewVariant.Curve, _s.Overview);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Overview_cycle_wraps_through_all_three_tabs()
+    {
+        _s.Page = "max";
+        var seen = new List<string>();
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.True(Run(CaptureActions.OverviewCycle, null).Ok);
+            seen.Add(_s.RangeOverviewTab);
+        }
+        Assert.Equal(["curve", "minimap", "zoom"], seen);
+    }
+
+    [Theory]
+    [InlineData("response")]
+    [InlineData("scale")]
+    public void Overview_cycle_fails_off_iaf_and_max_without_navigating(string page)
+    {
+        _s.Page = page;
+        var r = Run(CaptureActions.OverviewCycle, null);
+        Assert.False(r.Ok);
+        Assert.Contains("needs the iaf or max page", r.Error);
+        Assert.Empty(_s.OverviewCycles);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Overview_cycle_with_a_target_navigates_and_rejects_other_pages()
+    {
+        _s.Page = "response";
+        Assert.True(Run(CaptureActions.OverviewCycle, "max").Ok);
+        Assert.Equal("max", _s.Page);
+        Assert.Equal(["max"], _s.OverviewCycles);
+        var r = Run(CaptureActions.OverviewCycle, "timeseries");
+        Assert.False(r.Ok);
+        Assert.Contains("only to the iaf and max", r.Error);
+    }
+
+    [Fact]
+    public void State_reports_the_overview_tab_and_updates_on_cycle()
+    {
+        var h = Handler();
+        Assert.Equal("zoom", (string?)h.BuildState()["overview"]);
+        JsonObject? seen = null;
+        h.StateChanged += (_, s) => seen = s;
+        _s.Page = "iaf";
+        h.Execute(new ControlCommand(null, CaptureActions.OverviewCycle, null));
+        Assert.Equal("curve", (string?)seen!["overview"]);
+    }
+
+    [Fact]
+    public void Hello_lists_overview_cycle()
+        => Assert.Contains(CaptureActions.OverviewCycle, Handler().Info.Actions);
 
     [Fact]
     public void Accumulator_adjust_reports_limits()

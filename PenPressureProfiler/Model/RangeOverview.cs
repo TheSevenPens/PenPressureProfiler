@@ -29,6 +29,14 @@ public static class RangeOverviewVariantNames
         _                            => "zoom",
     };
 
+    /// <summary>The next tab, wrapping: Zoom strip → Curve → Minimap → Zoom strip.</summary>
+    public static RangeOverviewVariant Next(this RangeOverviewVariant v) => v switch
+    {
+        RangeOverviewVariant.ZoomStrip => RangeOverviewVariant.Curve,
+        RangeOverviewVariant.Curve     => RangeOverviewVariant.Minimap,
+        _                              => RangeOverviewVariant.ZoomStrip,
+    };
+
     /// <summary>The tab label shown in the UI.</summary>
     public static string ToLabel(this RangeOverviewVariant v) => v switch
     {
