@@ -353,6 +353,18 @@ needle whose dot is blue (pen under the threshold) or amber (at or over). The
 cell the last sample landed in is outlined. Hover a cell, dot or bar for its
 under / over counts.
 
+**Min count** (ribbon ANALYSIS group, 0–20, default 10, shared by IAF and Max)
+hides spurious readings in the chart. In each bucket, and in the below / above
+totals, an **Under** or **Over** count smaller than this is treated as 0, each
+on its own. So a bucket with 300 under and 3 stray over shows as 0% over, and a
+bucket where both counts are under the limit is drawn empty (no colour, dot,
+bar or % label). The 50% crossing is found from these filtered counts. The
+**BUCKETS table always shows every count** and its exact %, and the row tints
+use the exact counts too. Hovering a cell shows its exact counts, with a note
+when some are hidden. The Zoom strip's below / within / above bar counts every
+sample (it is about where samples fell, not their classification). Set it to 0
+to show everything; the legend says "Hiding counts < N" while it is on.
+
 With the Stream Deck plugin, an **Overview Chart** key cycles the tabs
 (Zoom strip → Curve → Minimap) on whichever of IAF or Max is showing, and shows
 the current one (see [streamdeck-plugin/README.md](../streamdeck-plugin/README.md)).

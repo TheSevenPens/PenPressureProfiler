@@ -172,6 +172,7 @@ internal sealed class FakeSurface : ICaptureSurface
     public RangeOverviewVariant Overview = RangeOverviewVariant.ZoomStrip;
     public readonly List<string> OverviewCycles = [];
     public string RangeOverviewTab => Overview.ToName();
+    public int AccumulatorMinCount { get; set; } = 10;
 
     public string? CycleRangeOverview()
     {
@@ -422,6 +423,13 @@ public class CaptureControlHandlerTests
         _s.Page = "iaf";
         h.Execute(new ControlCommand(null, CaptureActions.OverviewCycle, null));
         Assert.Equal("curve", (string?)seen!["overview"]);
+    }
+
+    [Fact]
+    public void State_reports_the_min_count_filter()
+    {
+        _s.AccumulatorMinCount = 7;
+        Assert.Equal(7, (int)Handler().BuildState()["minCount"]!);
     }
 
     [Fact]

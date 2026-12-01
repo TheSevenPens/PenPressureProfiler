@@ -112,6 +112,8 @@ public partial class MainWindow : ICaptureSurface
 
     string ICaptureSurface.RangeOverviewTab => chart_range_overview.Variant.ToName();
 
+    int ICaptureSurface.AccumulatorMinCount => _accumMinCount;
+
     /// <summary>Selects the next tab in the strip, so it goes through
     /// seg_range_overview_Changed exactly like a click (chart, setting, state).</summary>
     string? ICaptureSurface.CycleRangeOverview()

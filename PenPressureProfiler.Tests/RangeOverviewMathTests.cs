@@ -167,6 +167,84 @@ public class RangeOverviewMathTests
         Assert.Equal(RangeOverviewVariant.ZoomStrip, RangeOverviewVariant.Minimap.Next());
     }
 
+    // ── Min count filter ─────────────────────────────────────────────────────
+
+    private static RangeOverviewData FilterData(int minCount) => new("t", 0, 100, 10, 50, 30, 10,
+        Under: new long[] { 300, 3, 0, 4 }, Over: new long[] { 3, 300, 12, 9 },
+        BelowUnder: 50, BelowOver: 2, AboveUnder: 5, AboveOver: 40,
+        LastIndex: null, CurrentGf: null, CurrentOver: false, Decimals: 0, MinCount: minCount);
+
+    [Fact]
+    public void Min_count_zero_changes_nothing()
+    {
+        var d = FilterData(0);
+        Assert.Equal(d.Under, d.ShownUnder());
+        Assert.Equal(d.Over, d.ShownOver());
+        Assert.Equal((50L, 2L, 5L, 40L), (d.ShownBelowUnder, d.ShownBelowOver, d.ShownAboveUnder, d.ShownAboveOver));
+        Assert.False(d.IsFiltered(1, 1));
+    }
+
+    [Fact]
+    public void Min_count_zeroes_each_category_separately()
+    {
+        var d = FilterData(10);
+        Assert.Equal(new long[] { 300, 0, 0, 0 }, d.ShownUnder());
+        Assert.Equal(new long[] { 0, 300, 12, 0 }, d.ShownOver());
+        // 300 under + 3 spurious over → shown as 0% over; 3 under + 300 over → 100%.
+        Assert.Equal(0.0, RangeOverviewMath.PercentOver(d.ShownUnder()[0], d.ShownOver()[0]));
+        Assert.Equal(100.0, RangeOverviewMath.PercentOver(d.ShownUnder()[1], d.ShownOver()[1]));
+        Assert.True(d.IsFiltered(300, 3));
+        Assert.False(d.IsFiltered(300, 0));
+    }
+
+    [Fact]
+    public void Min_count_both_below_shows_an_empty_bucket()
+    {
+        var d = FilterData(10);   // bucket 3: 4 under, 9 over
+        Assert.Null(RangeOverviewMath.PercentOver(d.ShownUnder()[3], d.ShownOver()[3]));
+    }
+
+    [Fact]
+    public void Min_count_applies_to_below_and_above_totals()
+    {
+        var d = FilterData(10);
+        Assert.Equal((50L, 0L), (d.ShownBelowUnder, d.ShownBelowOver));
+        Assert.Equal((0L, 40L), (d.ShownAboveUnder, d.ShownAboveOver));
+        Assert.Equal(50, d.ShownBelowTotal);
+        Assert.Equal(52, d.BelowTotal);   // raw totals untouched
+    }
+
+    [Fact]
+    public void Min_count_is_a_strict_less_than()
+    {
+        Assert.Equal(0, RangeOverviewMath.FilterCount(9, 10));
+        Assert.Equal(10, RangeOverviewMath.FilterCount(10, 10));
+    }
+
+    [Fact]
+    public void Crossing_uses_the_filtered_counts()
+    {
+        // 10 gf buckets from 0 (centres 5, 15, 25, 35).
+        long[] under = { 100, 40, 14, 5 };
+        long[] over  = { 12, 8, 16, 95 };
+        // Raw %: 10.7, 16.7, 53.3, 95 → 16.7 @15 to 53.3 @25: 15 + 33.3/36.7·10 ≈ 24.09
+        Assert.Equal(15 + (50 - 800.0 / 48) / (1600.0 / 30 - 800.0 / 48) * 10,
+                     RangeOverviewMath.Crossing50(0, 10, under, over)!.Value, 6);
+        // Min count 10 hides bucket 1's 8 over (→ 0%) and bucket 3's 5 under:
+        // 0% @15 to 53.3% @25: 15 + 50/53.3·10 = 24.375
+        var d = new RangeOverviewData("t", 0, 40, 0, 40, 20, 10, under, over, 0, 0, 0, 0,
+                                      null, null, false, 0, MinCount: 10);
+        Assert.Equal(24.375, RangeOverviewMath.Crossing50(0, 10, d.ShownUnder(), d.ShownOver())!.Value, 6);
+    }
+
+    [Theory]
+    [InlineData(null, 10)]
+    [InlineData(-3, 0)]
+    [InlineData(25, 20)]
+    [InlineData(7, 7)]
+    public void Min_count_setting_is_clamped(int? stored, int expected)
+        => Assert.Equal(expected, RangeOverviewMath.ClampMinCount(stored));
+
     [Fact]
     public void Data_totals()
     {

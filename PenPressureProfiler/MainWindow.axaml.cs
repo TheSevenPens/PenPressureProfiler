@@ -2183,6 +2183,29 @@ public partial class MainWindow : Window
         seg_range_overview.SelectedItem = saved.ToLabel();
         _suppressRangeOverviewSave = false;
         chart_range_overview.Variant = saved;
+
+        _accumMinCount = RangeOverviewMath.ClampMinCount(_userSettings.AccumulatorMinCount);
+        _suppressRangeOverviewSave = true;
+        slider_accum_min_count.Value = _accumMinCount;
+        _suppressRangeOverviewSave = false;
+        txt_accum_min_count.Text = _accumMinCount.ToString();
+    }
+
+    // "Min count" chart filter (ribbon ANALYSIS group): shared by iaf and max,
+    // applied to the range overview only; the BUCKETS table stays exact.
+    private int _accumMinCount = RangeOverviewMath.MinCountDefault;
+
+    private void slider_accum_min_count_Changed(object? sender, RangeBaseValueChangedEventArgs e)
+    {
+        int v = RangeOverviewMath.ClampMinCount((int)Math.Round(e.NewValue));
+        if (txt_accum_min_count is not null) txt_accum_min_count.Text = v.ToString();
+        if (v == _accumMinCount) return;
+        _accumMinCount = v;
+        UpdateRangeOverview();
+        RaiseRemoteStateChanged();
+        if (_suppressRangeOverviewSave || _userSettings.AccumulatorMinCount == v) return;
+        _userSettings.AccumulatorMinCount = v;
+        _userSettings.Save();
     }
 
     private void seg_range_overview_Changed(object? sender, SelectionChangedEventArgs e)
@@ -2229,7 +2252,8 @@ public partial class MainWindow : Window
             LastIndex: last,
             CurrentGf: _scaleManager.IsReading ? _physicalPressure : null,
             CurrentOver: _accumPenOver,
-            Decimals: target == AccumTarget.MaxPressure ? 0 : 2);
+            Decimals: target == AccumTarget.MaxPressure ? 0 : 2,
+            MinCount: _accumMinCount);
     }
 
     private static readonly IBrush AccumRowEven     = Brushes.White;

@@ -74,6 +74,10 @@ public readonly record struct Rgb(byte R, byte G, byte B)
 /// <param name="CurrentGf">Latest scale reading (the force needle), or null.</param>
 /// <param name="CurrentOver">Whether the pen is at-or-over the threshold right now.</param>
 /// <param name="Decimals">Decimals for gf labels: 2 for IAF, 0 for max.</param>
+/// <param name="MinCount">Display filter (the ribbon's "Min count"): in each
+/// bucket, and in the below / above totals, an under or at-or-over count smaller
+/// than this is shown as 0. The raw counts above stay exact (the table uses them);
+/// the chart draws the <c>Shown*</c> counts. 0 = no filtering.</param>
 public sealed record RangeOverviewData(
     string Title,
     double ScaleMin, double ScaleMax,
@@ -82,13 +86,31 @@ public sealed record RangeOverviewData(
     long BelowUnder, long BelowOver, long AboveUnder, long AboveOver,
     int? LastIndex,
     double? CurrentGf, bool CurrentOver,
-    int Decimals)
+    int Decimals,
+    int MinCount = 0)
 {
     public int  BucketCount => Under.Count;
     public long BelowTotal  => BelowUnder + BelowOver;
     public long AboveTotal  => AboveUnder + AboveOver;
     public long WithinTotal { get { long t = 0; for (int i = 0; i < Under.Count; i++) t += Under[i] + Over[i]; return t; } }
     public long Total       => BelowTotal + AboveTotal + WithinTotal;
+
+    // ── Display counts (after the Min count filter) ──────────────────────────
+    // Built on each call (callers keep the result): no cached field, so a
+    // `with` copy can never carry counts filtered at another MinCount.
+    public long[] ShownUnder() => RangeOverviewMath.FilterCounts(Under, MinCount);
+    public long[] ShownOver()  => RangeOverviewMath.FilterCounts(Over, MinCount);
+    public long ShownBelowUnder => RangeOverviewMath.FilterCount(BelowUnder, MinCount);
+    public long ShownBelowOver  => RangeOverviewMath.FilterCount(BelowOver, MinCount);
+    public long ShownAboveUnder => RangeOverviewMath.FilterCount(AboveUnder, MinCount);
+    public long ShownAboveOver  => RangeOverviewMath.FilterCount(AboveOver, MinCount);
+    public long ShownBelowTotal => ShownBelowUnder + ShownBelowOver;
+    public long ShownAboveTotal => ShownAboveUnder + ShownAboveOver;
+
+    /// <summary>True when the filter hid at least one non-zero raw count in
+    /// <paramref name="under"/> / <paramref name="over"/>.</summary>
+    public bool IsFiltered(long under, long over)
+        => RangeOverviewMath.FilterCount(under, MinCount) != under || RangeOverviewMath.FilterCount(over, MinCount) != over;
 
     public double BucketLower(int i) => MinGf + i * BucketWidth;
     public double BucketUpper(int i) => Math.Min(BucketLower(i) + BucketWidth, MaxGf);
@@ -103,6 +125,23 @@ public static class RangeOverviewMath
 {
     /// <summary>Buckets with fewer samples than this are ignored when finding the 50% crossing.</summary>
     public const long CrossingMinSamples = 15;
+
+    /// <summary>"Min count" display filter: range and default (ribbon slider).</summary>
+    public const int MinCountMin = 0, MinCountMax = 20, MinCountDefault = 10;
+
+    /// <summary>A count as the charts show it: 0 when below <paramref name="minCount"/>
+    /// (treated as spurious), otherwise unchanged. minCount ≤ 0 = no filtering.</summary>
+    public static long FilterCount(long count, int minCount) => count < minCount ? 0 : count;
+
+    public static long[] FilterCounts(IReadOnlyList<long> counts, int minCount)
+    {
+        var a = new long[counts.Count];
+        for (int i = 0; i < a.Length; i++) a[i] = FilterCount(counts[i], minCount);
+        return a;
+    }
+
+    /// <summary>Clamps a stored Min count setting to its range; null → default.</summary>
+    public static int ClampMinCount(int? value) => Math.Clamp(value ?? MinCountDefault, MinCountMin, MinCountMax);
 
     /// <summary>% of samples at-or-over (0–100), or null with no samples.</summary>
     public static double? PercentOver(long under, long over)

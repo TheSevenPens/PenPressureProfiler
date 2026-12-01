@@ -115,6 +115,10 @@ public interface ICaptureSurface
     /// null on success.</summary>
     string? CycleRangeOverview();
 
+    /// <summary>The iaf / max charts' "Min count" filter (0–20): counts below it
+    /// are hidden in the range overview (the table shows all). Shared by both pages.</summary>
+    int AccumulatorMinCount { get; }
+
     /// <summary>Raised (on the UI thread) after capture start/stop, a page change,
     /// an accumulator setting change or a range overview tab change.</summary>
     event EventHandler? StateChanged;
@@ -215,7 +219,7 @@ public sealed class CaptureControlHandler : IControlHandler
 
     /// <summary>{"page": "...", "capturing": {"iaf": bool, ...},
     /// "accumulator": {"iaf": {"center","width","min","max","bucket"}, "max": {...}},
-    /// "overview": "zoom" | "curve" | "minimap"}. Call on the UI thread.</summary>
+    /// "overview": "zoom" | "curve" | "minimap", "minCount": 0–20}. Call on the UI thread.</summary>
     public JsonObject BuildState()
     {
         var capturing = new JsonObject();
@@ -236,6 +240,7 @@ public sealed class CaptureControlHandler : IControlHandler
             ["capturing"] = capturing,
             ["accumulator"] = accumulator,
             ["overview"] = _surface.RangeOverviewTab,
+            ["minCount"] = _surface.AccumulatorMinCount,
         };
     }
 }

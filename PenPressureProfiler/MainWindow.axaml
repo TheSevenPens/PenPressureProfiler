@@ -407,6 +407,19 @@
                                     <TextBlock Text="gf" VerticalAlignment="Center" Opacity="0.6"/>
                                 </StackPanel>
                             </Grid>
+                            <!-- Chart filter: hide spurious counts in the range overview
+                                 (the table keeps every count). One setting for iaf and max. -->
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                        ToolTip.Tip="Charts only: in each bucket (and in the below / above totals), an Under or Over count smaller than this is treated as 0, so a few spurious readings don't colour a bucket. A bucket with both counts below it is drawn empty. The BUCKETS table always shows every count. 0 = show everything.">
+                                <TextBlock Text="Min count" Classes="reading-caption" VerticalAlignment="Center"/>
+                                <Slider x:Name="slider_accum_min_count" Width="120"
+                                        Minimum="0" Maximum="20" Value="10" SmallChange="1" LargeChange="5"
+                                        TickFrequency="1" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center"
+                                        ValueChanged="slider_accum_min_count_Changed"/>
+                                <TextBlock x:Name="txt_accum_min_count" Text="10" MinWidth="18"
+                                           VerticalAlignment="Center" Classes="reading-value"/>
+                            </StackPanel>
                           </StackPanel>
                         </controls:RibbonGroup>
 

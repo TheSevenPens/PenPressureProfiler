@@ -56,7 +56,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
  "capturing": {"iaf": true, "max": false, "response": false, "timeseries": false},
  "accumulator": {"iaf": {"center": 5, "width": 10, "min": 0, "max": 10, "bucket": 0.5},
                  "max": {"center": 250, "width": 500, "min": 0, "max": 500, "bucket": 25}},
- "overview": "zoom"}
+ "overview": "zoom", "minCount": 10}
 ```
 
 - `hello` is sent once per WebSocket connection. `protocol` changes only for
@@ -103,6 +103,10 @@ this change used `range.min.*` / `range.max.*`; those are gone and now return
 `state.overview` is the range overview chart tab shown on the iaf / max pages:
 `"zoom"`, `"curve"` or `"minimap"`. It changes on `overview.cycle` and when the
 tab is clicked in the app.
+
+`state.minCount` is the iaf / max charts' **Min count** filter (0–20): counts
+below it are hidden in the range overview (the table shows every count). Read
+only; set it with the ribbon slider.
 
 ### How `capturing` maps to the app
 

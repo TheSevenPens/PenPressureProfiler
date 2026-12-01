@@ -64,6 +64,11 @@ public sealed class UserSettings
     [JsonPropertyName("rangeOverviewTab")]
     public string? RangeOverviewTab { get; set; }
 
+    /// <summary>iaf / max "Min count" chart filter (0–20; null = default 10).
+    /// Read it through <see cref="RangeOverviewMath.ClampMinCount"/>.</summary>
+    [JsonPropertyName("accumulatorMinCount")]
+    public int? AccumulatorMinCount { get; set; }
+
     public static UserSettings Load(string? path = null)
     {
         try

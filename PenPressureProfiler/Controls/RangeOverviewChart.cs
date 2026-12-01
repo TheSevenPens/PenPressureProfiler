@@ -55,7 +55,8 @@ public sealed class RangeOverviewChart : Control
 
     // Per-render state.
     private DrawingContext _ctx = null!;
-    private RangeOverviewData _d = null!;
+    private RangeOverviewData _d = null!;     // display counts (Min count filter applied): what is drawn
+    private RangeOverviewData _raw = null!;   // exact counts: tooltips, share bar, "waiting"
     private double _W;                       // figure width
     private double _ox, _oy;                 // figure origin in control coords (for hit rects)
     private double _full0, _full1;           // full-scale axis
@@ -76,7 +77,16 @@ public sealed class RangeOverviewChart : Control
         var bounds = new Rect(Bounds.Size);
         ctx.DrawRectangle(new SolidColorBrush(_bg), null, bounds, 8, 8);
 
-        if (Data is not { } d || Bounds.Width < 160) return;
+        if (Data is not { } raw || Bounds.Width < 160) return;
+        _raw = raw;
+        // Everything below draws from the filtered counts; a category under the
+        // Min count reads as 0 (see RangeOverviewData.MinCount).
+        var d = raw.MinCount <= 0 ? raw : raw with
+        {
+            Under = raw.ShownUnder(), Over = raw.ShownOver(),
+            BelowUnder = raw.ShownBelowUnder, BelowOver = raw.ShownBelowOver,
+            AboveUnder = raw.ShownAboveUnder, AboveOver = raw.ShownAboveOver,
+        };
         _d = d;
         _W = Bounds.Width - 2 * PadX;
         _full0 = d.ScaleMin;
@@ -137,7 +147,7 @@ public sealed class RangeOverviewChart : Control
         double tw = Text(0, 14, title, _ink2, 12, 0, bold: true);
 
         var segs = new List<(string S, bool Bold)>();
-        if (d.CurrentGf is { } f && d.Total > 0)
+        if (d.CurrentGf is { } f && _raw.Total > 0)
         {
             segs.Add(("Now ", false));
             segs.Add(($"{Fmt(f, d.Decimals)} gf", true));
@@ -148,7 +158,7 @@ public sealed class RangeOverviewChart : Control
                 segs.Add(($"≈ {Fmt(cx, d.Decimals > 0 ? 2 : 0)} gf", true));
             }
         }
-        else if (d.Total == 0) segs.Add(("Waiting for samples", false));
+        else if (_raw.Total == 0) segs.Add(("Waiting for samples", false));
         else if (d.CurrentGf is { } f2) { segs.Add(("Now ", false)); segs.Add(($"{Fmt(f2, d.Decimals)} gf", true)); }
 
         var fts = segs.Select(s => Ft(s.S, s.Bold ? _ink : _ink2, 13, s.Bold)).ToList();
@@ -216,11 +226,19 @@ public sealed class RangeOverviewChart : Control
                          new Point(x, y0), 3.5, 3.5);
     }
 
-    private string CellTip(string label, long under, long over)
+    /// <summary>Tooltip with the exact counts (as in the table) of a cell:
+    /// <paramref name="cell"/> -1 = below the range, 0…n-1 = a bucket, n = above.</summary>
+    private string CellTip(string label, int cell)
     {
+        var r = _raw;
+        var (under, over) = cell < 0 ? (r.BelowUnder, r.BelowOver)
+                          : cell >= r.BucketCount ? (r.AboveUnder, r.AboveOver)
+                          : (r.Under[cell], r.Over[cell]);
         var p = RangeOverviewMath.PercentOver(under, over);
-        return $"{label}\nUnder {N(under)} · Over {N(over)}\n" +
-               (p is { } v ? $"{v:F1}% at-or-over" : "no samples yet");
+        var s = $"{label}\nUnder {N(under)} · Over {N(over)}\n" +
+                (p is { } v ? $"{v:F1}% at-or-over" : "no samples yet");
+        if (r.IsFiltered(under, over)) s += $"\nCounts under {r.MinCount} are hidden in the chart";
+        return s;
     }
 
     private string BucketLabel(int i) => $"{Fmt(_d.BucketLower(i), _d.Decimals)}–{Fmt(_d.BucketUpper(i), _d.Decimals)} gf";
@@ -247,14 +265,14 @@ public sealed class RangeOverviewChart : Control
             var r = new Rect(L, ty, x0 - L, th);
             if (pB is { } p) Rect(r, WithAlpha(Heat(p), 0.55));
             Hatch(r);
-            Hit(r, CellTip($"Below range ({BelowLabel} gf)", d.BelowUnder, d.BelowOver));
+            Hit(r, CellTip($"Below range ({BelowLabel} gf)", -1));
         }
         if (W - R - x1 > 1)
         {
             var r = new Rect(x1, ty, W - R - x1, th);
             if (pA is { } p) Rect(r, WithAlpha(Heat(p), 0.55));
             Hatch(r);
-            Hit(r, CellTip($"Above range ({AboveLabel} gf)", d.AboveUnder, d.AboveOver));
+            Hit(r, CellTip($"Above range ({AboveLabel} gf)", n));
         }
         for (int i = 0; i < n; i++)
         {
@@ -281,20 +299,20 @@ public sealed class RangeOverviewChart : Control
 
         // (3) zoomed strip: end cells + one cell per bucket
         var spans = new List<(double L, double R)>();   // bottom-row label spans, for collision checks
-        void EndCell(double x, string lab, long u, long o, bool flash)
+        void EndCell(double x, string lab, long u, long o, bool flash, int cell)
         {
             var r = new Rect(x, zy, ew, zh);
             var p = RangeOverviewMath.PercentOver(u, o);
             Rect(r, p is { } v ? Heat(v) : _track, rx: 4);
             Hatch(r, 4);
             if (flash) StrokeRect(new Rect(x + 1, zy + 1, ew - 2, zh - 2), _ink, 2, rx: 3);
-            Hit(r, CellTip(lab + " gf (one total)", u, o));
+            Hit(r, CellTip(lab + " gf (one total)", cell));
             spans.Add(TextSpan(x + ew / 2, lab, 12, 0.5));
             Text(x + ew / 2, zy + zh + 16, lab, _ink2, 12, 0.5);
             Text(x + ew / 2, zy + zh + 31, N(u + o), _ink3, 12, 0.5);
         }
-        EndCell(L, BelowLabel, d.BelowUnder, d.BelowOver, d.LastIndex == -1);
-        EndCell(z1 + g, AboveLabel, d.AboveUnder, d.AboveOver, d.LastIndex == n);
+        EndCell(L, BelowLabel, d.BelowUnder, d.BelowOver, d.LastIndex == -1, -1);
+        EndCell(z1 + g, AboveLabel, d.AboveUnder, d.AboveOver, d.LastIndex == n, n);
 
         double cw = n > 0 ? (z1 - z0) / n : 0;
         for (int i = 0; i < n; i++)
@@ -303,7 +321,7 @@ public sealed class RangeOverviewChart : Control
             var p = RangeOverviewMath.PercentOver(d.Under[i], d.Over[i]);
             var r = new Rect(x + 1, zy, Math.Max(0.5, cw - 2), zh);
             Rect(r, p is { } v ? Heat(v) : _track, rx: cw > 8 ? 3 : 0);
-            Hit(new Rect(x, zy, cw, zh), CellTip(BucketLabel(i), d.Under[i], d.Over[i]));
+            Hit(new Rect(x, zy, cw, zh), CellTip(BucketLabel(i), i));
             if (d.LastIndex == i)
                 StrokeRect(new Rect(x + 2, zy + 1, Math.Max(1, cw - 4), zh - 2), _ink, 2, rx: 2);
             if (cw >= 34 && p is { } pv)
@@ -343,7 +361,7 @@ public sealed class RangeOverviewChart : Control
     /// <summary>A: share of samples below / within / above the range. Returns its height.</summary>
     private double DrawShareBar(double y)
     {
-        var d = _d;
+        var d = _raw;   // raw on purpose: sample counts, not the filtered classification
         long tot = d.Total, bT = d.BelowTotal, aT = d.AboveTotal, wT = d.WithinTotal;
         double w = _W;   // the share bar spans the full figure width
         const double h = 10, gap = 2;
@@ -400,14 +418,14 @@ public sealed class RangeOverviewChart : Control
         if (pB is { } b && x0 - L > 4)
         {
             Line(L, Y(b), x0 - 3, Y(b), Heat(b), 3, dash: (6, 4));
-            Hit(new Rect(L, Y(b) - 5, x0 - 3 - L, 10), CellTip($"Below range ({BelowLabel} gf, one total)", d.BelowUnder, d.BelowOver));
+            Hit(new Rect(L, Y(b) - 5, x0 - 3 - L, 10), CellTip($"Below range ({BelowLabel} gf, one total)", -1));
             if (x0 - L > 120)
                 Text((L + x0) / 2, Y(b) + (b > 70 ? 18 : -8), $"below: {b:F1}% · {N(d.BelowTotal)}", _ink2, 12, 0.5);
         }
         if (pA is { } a && W - R - x1 > 4)
         {
             Line(x1 + 3, Y(a), W - R, Y(a), Heat(a), 3, dash: (6, 4));
-            Hit(new Rect(x1 + 3, Y(a) - 5, W - R - x1 - 3, 10), CellTip($"Above range ({AboveLabel} gf, one total)", d.AboveUnder, d.AboveOver));
+            Hit(new Rect(x1 + 3, Y(a) - 5, W - R - x1 - 3, 10), CellTip($"Above range ({AboveLabel} gf, one total)", n));
             if (W - R - x1 > 120)
                 Text((x1 + W - R) / 2, Y(a) + (a > 70 ? 18 : -8), $"above: {a:F1}% · {N(d.AboveTotal)}", _ink2, 12, 0.5);
         }
@@ -437,7 +455,7 @@ public sealed class RangeOverviewChart : Control
         {
             double r = RangeOverviewMath.DotRadius(t, mx);
             _ctx.DrawEllipse(new SolidColorBrush(Heat(pct)), new Pen(new SolidColorBrush(d.LastIndex == i ? _ink : _bg), 2), pt, r, r);
-            Hit(new Rect(pt.X - r - 2, pt.Y - r - 2, 2 * r + 4, 2 * r + 4), CellTip(BucketLabel(i), d.Under[i], d.Over[i]));
+            Hit(new Rect(pt.X - r - 2, pt.Y - r - 2, 2 * r + 4, 2 * r + 4), CellTip(BucketLabel(i), i));
         }
         if (Crossing() is { } cx) Line(X(cx), Y(50) - 14, X(cx), Y(50) + 14, _ink, 2);
         Needle(bot, bot + 6);
@@ -459,13 +477,13 @@ public sealed class RangeOverviewChart : Control
         {
             var r = new Rect(L, my, x0 - L, mh);
             Hatch(r);
-            Hit(r, CellTip("Below range", d.BelowUnder, d.BelowOver));
+            Hit(r, CellTip("Below range", -1));
         }
         if (W - R - x1 > 0)
         {
             var r = new Rect(x1, my, W - R - x1, mh);
             Hatch(r);
-            Hit(r, CellTip("Above range", d.AboveUnder, d.AboveOver));
+            Hit(r, CellTip("Above range", n));
         }
         Rect(new Rect(x0, my - 3, Math.Max(3, x1 - x0), mh + 6), WithAlpha(_ink, 0.85), rx: 3);
         RangeLabels(my - 8);
@@ -494,9 +512,9 @@ public sealed class RangeOverviewChart : Control
             Text(z0 + 2, Y(v) - 3, N((long)v), _ink3, 11, 0);
         }
 
-        void Bar(double x, double w, long u, long o, string lab, bool flash, bool hatch)
+        void Bar(double x, double w, long u, long o, string lab, bool flash, bool hatch, int cell)
         {
-            Hit(new Rect(x, top, w, bot - top), CellTip(lab, u, o));
+            Hit(new Rect(x, top, w, bot - top), CellTip(lab, cell));
             double yu = Y(u), yo = Y(u + o), rx = w > 6 ? 2 : 0;
             if (u > 0) Rect(new Rect(x, yu, w, bot - yu), _un, rx);
             if (o > 0) Rect(new Rect(x, yo, w, Math.Max(0, (u > 0 ? yu - 2 : bot) - yo)), _ov, rx);
@@ -510,16 +528,16 @@ public sealed class RangeOverviewChart : Control
             if (flash) Rect(new Rect(x - 2, Math.Min(yo, bot - 4) - 3, w + 4, 3), _ink);
         }
 
-        Bar(L + 6, ew - 12, d.BelowUnder, d.BelowOver, $"Below range ({BelowLabel} gf, one total)", d.LastIndex == -1, true);
+        Bar(L + 6, ew - 12, d.BelowUnder, d.BelowOver, $"Below range ({BelowLabel} gf, one total)", d.LastIndex == -1, true, -1);
         Text(L + ew / 2, bot + 16, BelowLabel, _ink2, 12, 0.5);
         Text(L + ew / 2, Math.Max(top - 2, Y(d.BelowTotal) - 6), N(d.BelowTotal), _ink, 11.5, 0.5);
-        Bar(z1 + g + 6, ew - 12, d.AboveUnder, d.AboveOver, $"Above range ({AboveLabel} gf, one total)", d.LastIndex == n, true);
+        Bar(z1 + g + 6, ew - 12, d.AboveUnder, d.AboveOver, $"Above range ({AboveLabel} gf, one total)", d.LastIndex == n, true, n);
         Text(z1 + g + ew / 2, bot + 16, AboveLabel, _ink2, 12, 0.5);
         Text(z1 + g + ew / 2, Math.Max(top - 2, Y(d.AboveTotal) - 6), N(d.AboveTotal), _ink, 11.5, 0.5);
 
         for (int i = 0; i < n; i++)
             Bar(z0 + i * cw + (cw > 4 ? 1 : 0), Math.Max(0.6, cw - (cw > 4 ? 2 : 0)), d.Under[i], d.Over[i],
-                BucketLabel(i), d.LastIndex == i, false);
+                BucketLabel(i), d.LastIndex == i, false, i);
         Line(z0, bot, z1, bot, _ink3, 1);
 
         var spans = new List<(double L, double R)>
@@ -572,6 +590,9 @@ public sealed class RangeOverviewChart : Control
             RangeOverviewVariant.Curve     => "Dot size: samples in bucket",
             _                              => "Bar over a column: last sample",
         }));
+
+        if (_raw.MinCount > 0)
+            items.Add((null, 0, $"Hiding counts < {_raw.MinCount} (table shows all)"));
 
         double x = 0, lineH = 20;
         foreach (var (sw, swW, label) in items)
