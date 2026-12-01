@@ -1093,7 +1093,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Hit-tests a click against the Accumulator bucket markers; if one is within
-    /// the hit radius, clears that bucket's data (in the displayed width) and
+    /// the hit radius, clears that bucket's data (its fine bins, so at every width) and
     /// refreshes. Returns true when a node was deleted. Lets the user clean up a
     /// noisy bucket by right-clicking it.
     /// </summary>
@@ -1898,10 +1898,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Applies the range / bucket-size picker values to the controller. A
-    /// bucket-size-only change preserves the data (all widths accumulate at once);
-    /// a range change rebuilds and clears. No-op until the controls exist.</summary>
+    /// Neither a bucket-size nor a range change loses data: both are views of the
+    /// fine bins. No-op until the controls exist.</summary>
     // Set while loading a snapshot so syncing the range/bucket pickers doesn't
-    // reconfigure (and clear) the counts we're about to load.
+    // reconfigure the controller over the range we're about to load.
     private bool _suppressAccumConfig;
 
     // ── Accumulator range as center + width ─────────────────────────────────
@@ -1965,12 +1965,9 @@ public partial class MainWindow : Window
         double width = ParseBucketLabel(seg_accum_bucket.SelectedItem as string,
                                         fallback: _accumulatorController.BucketWidth);
 
-        // Width-only change (same range) just switches which layout is shown —
-        // data preserved. A range change rebuilds/clears all layouts.
-        bool rangeSame = Math.Abs(min - _accumulatorController.MinGf) < 1e-9
-                      && Math.Abs(max - _accumulatorController.MaxGf) < 1e-9;
-        if (rangeSame) _accumulatorController.SetWidth(width);
-        else           _accumulatorController.Configure(min, max, width);
+        // The counts live in fixed fine bins across the whole scale, so a new
+        // range or bucket width is just a different view: no data is lost.
+        _accumulatorController.Configure(min, max, width);
         UpdateAccumRangeDisplay();
         RaiseRemoteStateChanged();   // remote keys show range / bucket
 
@@ -2408,28 +2405,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private AccumulatorTargetSnapshot BuildTargetSnapshot(AccumTarget t)
-    {
-        var (min, max, width) = _accumulatorController.GetConfig(t);
-        return new AccumulatorTargetSnapshot
-        {
-            Target        = t.ToString(),
-            MinGf         = min,
-            MaxGf         = max,
-            SelectedWidth = width,
-            Layouts       = _accumulatorController.ExportLayouts(t).Select(l => new AccumulatorLayoutSnapshot
-            {
-                Width         = l.Width,
-                Under         = l.Under.ToList(),
-                AtOrOver      = l.AtOrOver.ToList(),
-                BelowUnder    = l.BelowUnder,
-                BelowAtOrOver = l.BelowAtOrOver,
-                AboveUnder    = l.AboveUnder,
-                AboveAtOrOver = l.AboveAtOrOver,
-            }).ToList(),
-        };
-    }
-
     private async void btn_accum_save_Click(object? sender, RoutedEventArgs e)
     {
         var tl = TopLevel.GetTopLevel(this);
@@ -2446,17 +2421,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var snapshot = new AccumulatorSnapshotFile
-            {
-                Metadata     = _metadata,
-                Version      = 2,
-                ActiveTarget = _accumulatorController.Target.ToString(),
-                Targets      =
-                [
-                    BuildTargetSnapshot(AccumTarget.Iaf),
-                    BuildTargetSnapshot(AccumTarget.MaxPressure),
-                ],
-            };
+            var snapshot = AccumulatorSnapshotIo.Build(_accumulatorController, _metadata);
             await using var stream = await file.OpenWriteAsync();
             await JsonSerializer.SerializeAsync(stream, snapshot, JsonWriteOptions);
         }
@@ -2485,27 +2450,9 @@ public partial class MainWindow : Window
             _penLagQueue.Clear();
             if (snap.Metadata is { } m) SetMetadata(m);
 
-            if (snap.Targets is { Count: > 0 })
-            {
-                // v2: one entry per target.
-                foreach (var ts in snap.Targets)
-                {
-                    if (ParseAccumTarget(ts.Target) is not { } t) continue;
-                    _accumulatorController.ImportLayouts(t, ts.MinGf, ts.MaxGf, ts.SelectedWidth,
-                                                        ToLayoutCounts(ts.Layouts));
-                    AdoptLoadedAccumRange(t);
-                }
-                if (ParseAccumTarget(snap.ActiveTarget) is { } active)
-                    _accumulatorController.SetTarget(active);
-            }
-            else
-            {
-                // Legacy v1: single IAF target stored at the top level.
-                _accumulatorController.SetTarget(AccumTarget.Iaf);
-                _accumulatorController.ImportLayouts(AccumTarget.Iaf, snap.MinGf, snap.MaxGf,
-                    snap.SelectedWidth, ToLayoutCounts(snap.Layouts ?? []));
-                AdoptLoadedAccumRange(AccumTarget.Iaf);
-            }
+            // v3 bins, or v2 / v1 per-width counts mapped onto the bins.
+            foreach (var t in AccumulatorSnapshotIo.Apply(snap, _accumulatorController))
+                AdoptLoadedAccumRange(t);
 
             // Show the loaded file's active measure in the navigation (iaf / max).
             SelectPivotForAccumTarget(_accumulatorController.Target);
@@ -2523,21 +2470,6 @@ public partial class MainWindow : Window
             UpdateAccumulatorData();
         }
         catch (Exception ex) { Debug.WriteLine($"[PPP2] Accumulator load failed: {ex.Message}"); }
-    }
-
-    private static List<AccumulatorController.LayoutCounts> ToLayoutCounts(
-        IEnumerable<AccumulatorLayoutSnapshot> layouts) =>
-        layouts.Select(l => new AccumulatorController.LayoutCounts(
-            l.Width, [.. l.Under], [.. l.AtOrOver],
-            l.BelowUnder, l.BelowAtOrOver, l.AboveUnder, l.AboveAtOrOver)).ToList();
-
-    /// <summary>Parses a saved target string, accepting the legacy "Saturation"
-    /// name (renamed to MaxPressure). Null if unrecognised.</summary>
-    private static AccumTarget? ParseAccumTarget(string? s)
-    {
-        if (string.Equals(s, "Saturation", StringComparison.OrdinalIgnoreCase))
-            return AccumTarget.MaxPressure;
-        return Enum.TryParse<AccumTarget>(s, out var t) ? t : null;
     }
 
     // ── Monitor chart + controls ─────────────────────────────────────────────

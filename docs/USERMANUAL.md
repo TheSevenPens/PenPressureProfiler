@@ -240,17 +240,29 @@ transition for a pen that never reaches 100%.)
 |---|---|---|
 | **Measure** | IAF | Target: **IAF** or **Max pressure**. Each target keeps its own range, buckets, and accumulated data — switching just shows the other. |
 | **Range (gf)** min / max | IAF 0 / 10, Max 0 / 500 | The `[min, max)` force window split into buckets. Edit by typing, the arrows, or the **mouse-wheel** (hold **Shift** for ×5). The arrow/wheel step scales with the target (1 gf for IAF, 50 gf for Max). |
-| **Bucket size** | IAF 0.5 gf, Max 25 gf | Bucket width, from the target's set (IAF **1 / 0.5 / 0.25 / 0.2 / 0.1**; Max **50 / 25 / 10 / 5**). Finer buckets need more samples to fill. |
+| **Bucket size** | IAF 0.5 gf, Max 25 gf | Bucket width, from the target's set (IAF **1 / 0.5 / 0.25 / 0.2 / 0.1**; Max **200 / 100 / 50 / 25 / 10 / 5**). Finer buckets need more samples to fill. |
 | **Start / Stop** | — | Begin / pause accumulation (also starts the scale if idle). |
 | **Clear** | — | Reset the active target's bucket counts and fit. |
 
 Samples outside the range are not discarded — they are counted in dedicated
 **below** (`< min`) and **above** (`≥ max`) buckets.
 
-All of a target's bucket widths accumulate at once, so changing the **Bucket
-size** does not clear anything — it just re-displays the same samples at the new
-width. Only changing the **range (min/max)** resets that target's accumulated
-data. Save / Load stores both targets and all their width layouts.
+**Changing the bucket size or the range never clears the data.** Each target
+counts its samples in fine bins across the whole force scale (0.05 gf for IAF,
+5 gf for Max), and the table and charts add those bins up for whatever range and
+bucket size you choose. Moving the range re-sorts the samples you already have:
+samples that were outside the old range show up in their buckets once the new
+range covers them. Only **Clear** (or right-click erasing) removes data. Range
+edges snap to that grid (they always do when set with Center / Width).
+
+Save / Load stores both targets with their fine bins (file version 3). Older
+files (version 1 / 2, which kept counts per bucket size for one range) still
+load: the app uses the finest bucket size in the file and puts each bucket's
+counts at that bucket's centre. They then show exactly as saved at that size or
+a coarser one; at a finer size each saved bucket appears in its middle
+sub-bucket (the file has no finer detail). Their below / above totals stay
+outside whatever range you set later, because the file doesn't say at what force
+those samples were.
 
 ### Scale-lag compensation
 
@@ -353,12 +365,11 @@ To clean up a stray reading, **delete a bucket's data**:
 - **Right-click a row** in the BUCKETS table to erase it (including the
   `< min` / `≥ max` out-of-range rows).
 
-Clearing applies to the **currently displayed bucket width** only. Because every
-width accumulates independently from the same samples, the other widths keep
-their counts — switch to a different bucket size and you'll see the un-cleared
-data there. (Per-sample force isn't retained, so a deletion can't be propagated
-across widths precisely; clear at each width you care about.) There's no undo, so
-deleted counts are gone — but you can always **Start** again to re-accumulate.
+Erasing removes those samples at **every bucket size** (it clears the fine bins
+under that bucket). Erasing the `< min` / `≥ max` row removes every sample below
+/ above the current range, including ones a wider range would have shown.
+There's no undo, so deleted counts are gone — but you can always **Start** again
+to re-accumulate.
 
 ### Live threshold tint (ribbon)
 

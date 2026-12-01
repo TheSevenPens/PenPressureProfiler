@@ -75,7 +75,7 @@ public partial class MainWindow : ICaptureSurface
     }
 
     /// <summary>Same paths as the UI: one spinner step on Center / Width (→
-    /// ApplyAccumulatorConfig, which rebuilds and CLEARS that page's buckets),
+    /// ApplyAccumulatorConfig; the data is kept, the range is a view of it),
     /// or selecting the neighbouring item in the bucket picker (data kept).</summary>
     string? ICaptureSurface.AdjustAccumulator(AccumulatorSetting setting, int direction)
     {

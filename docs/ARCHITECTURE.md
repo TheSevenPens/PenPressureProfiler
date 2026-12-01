@@ -213,18 +213,31 @@ The controller holds **two target states** (`AccumTarget.Iaf`, `.MaxPressure`),
 each with its own range, bucket-width set, selected width and counts; only the
 active `Target` accumulates. Thresholds: **IAF** `T = 1` (≡ pen > 0%; range default
 **0–10 gf**, widths 1 / 0.5 / 0.25 / 0.2 / 0.1); **Max pressure** `T = MaxRawPressure`
-(pen at 100%; range default **0–500 gf**, widths 50 / 25 / 10 / 5). `MaxRawPressure`
-is fed from the pen session. Within the active target it maintains **all bucket
-widths at once** (one layout each, sharing the range) and fans each lag-aligned
-scale sample into every layout, incrementing that bucket's **Under** or
-**AtOrOver** counter; samples below `min` / ≥ `max` go to the out-of-range counters.
+(pen at 100%; range default **0–500 gf**, widths 200 / 100 / 50 / 25 / 10 / 5). `MaxRawPressure`
+is fed from the pen session.
 
-`SetWidth` selects which layout backs the visible bucket arrays; because every
-width is already accumulating, switching width **never loses data**. `Configure`
-(range change) rebuilds and **clears the active target's layouts**. `SetTarget`
-switches targets without touching either's data. `ExportLayouts(target)` /
-`ImportLayouts(target, …)` round-trip every width's counts per target for save/load
-(`AccumulatorSnapshotFile` v2 holds both targets).
+**Storage: one fine histogram per target across the whole scale.** Each
+lag-aligned scale sample increments an **Under** or **AtOrOver** count in a fixed
+fine bin: 0.05 gf bins over 0–60 gf for IAF, 5 gf bins over 0–2000 gf for Max
+(the bin width divides every bucket width and every Center / Width step, and the
+top covers the furthest range the UI can set, CenterMax + WidthMax/2). Readings
+below 0 gf go to a negative bin, readings at or above the top to an overflow bin.
+The range and bucket width are only a **view**: `UnderCounts` / `AtOrOverCounts`
+and the below / above totals are sums of bins, rebuilt lazily after a change
+(at most once per UI refresh). So `SetWidth` and `Configure` (range change)
+**never lose data**, and samples recorded under an earlier range appear when the
+new range covers them. Range edges snap to the bin grid. `SetTarget` switches
+targets without touching either's data.
+
+Save / load: `AccumulatorSnapshotIo` (Model/AccumulatorSnapshotFile.cs) builds and
+applies `AccumulatorSnapshotFile` **v3**: per target, the range, selected width and
+the fine bins (`ExportBins` / `ImportBins`), plus the v2 per-width layouts for the
+saved range (`ExportLayouts`) so older app versions can still open the file. v2 /
+v1 files load through `ImportLayouts`: the finest width layout present is used,
+each bucket's counts go into the fine bin holding the bucket's centre (exact at
+that width and coarser over the same range; a finer width shows them in the
+middle sub-bucket), and its below / above totals go into the negative / overflow
+bins so they stay outside any later range (their forces weren't saved).
 
 The controller exposes:
 
@@ -242,13 +255,12 @@ The controller exposes:
   threshold. Besides driving accumulation, `MainWindow.ApplyAccumulatorPressureTint`
   uses it each pen tick to tint the ribbon PEN/SCALE PRESSURE readouts (blue =
   under, amber = at-or-over) while Accumulator mode is active;
-- `ClearBucket(i)` / `ClearBelow()` / `ClearAbove()` — zero one bucket's (or an
-  out-of-range region's) counts in the **selected width layout**, for noise
-  cleanup. Wired to right-click on a chart node (`TryDeleteAccumulatorNodeAt`,
-  pixel hit-test against the markers) and right-click on a BUCKETS row
-  (`accum_row_PointerPressed`). Per-width only: the other layouts bucketed the
-  same samples differently and only store tallies, so a deletion can't be
-  propagated across widths precisely.
+- `ClearBucket(i)` / `ClearBelow()` / `ClearAbove()` — zero the fine bins under
+  one bucket (or everything below / above the current range, including the
+  negative / overflow bins), for noise cleanup. Because the bins are shared this
+  applies at **every** width. Wired to right-click on a chart node
+  (`TryDeleteAccumulatorNodeAt`, pixel hit-test against the markers) and
+  right-click on a BUCKETS row (`accum_row_PointerPressed`).
 
 The bucket counters accumulate continuously while capture is enabled; there is no
 arming. An **optional pen-proximity gate** (`_accumRequireProximity`, toggled in

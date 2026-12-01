@@ -11,7 +11,7 @@ public enum AccumTarget
 
 /// <summary>
 /// Accumulates pen-pressure statistics against physical force. For each scale
-/// sample the physical force is bucketed and an <i>under</i> or <i>at-or-over</i>
+/// sample the physical force is binned and an <i>under</i> or <i>at-or-over</i>
 /// counter is incremented, classified against the active target's raw-pressure
 /// <b>threshold</b> <c>T</c>: at-or-over when <c>T &gt; 0 &amp;&amp; raw ≥ T</c>.
 /// The force where "at-or-over" overtakes "under" — read from the per-bucket
@@ -24,16 +24,19 @@ public enum AccumTarget
 ///   <item><b>Max pressure</b>: T = <see cref="MaxRawPressure"/> (pen at 100%);
 ///   high force, coarse buckets.</item>
 /// </list>
-/// The threshold convention generalises to arbitrary levels (e.g. a future
-/// "ignore baseline below 3%" target would set T = round(0.03 × max)).
-/// Each target keeps its own range, bucket-width set, selected width and counts,
-/// preserved when toggling. Only the <see cref="Target"/> currently selected
-/// accumulates new samples.
+/// Each target keeps its own counts, range and selected bucket width, preserved
+/// when toggling. Only the <see cref="Target"/> currently selected accumulates
+/// new samples.
 /// </para>
-/// <para>Within a target every supported bucket width is accumulated
-/// <b>simultaneously</b> (one layout each), so switching the displayed width just
-/// swaps which layout is shown — no data is lost. Changing the force range
-/// rebuilds and clears that target's layouts.</para>
+/// <para><b>Storage: one fine histogram per target across the whole scale.</b>
+/// Samples are counted into fixed bins of <see cref="BinWidthGf"/> (0.05 gf for
+/// IAF, 5 gf for Max: a divisor of every bucket width) from 0 to
+/// <see cref="ScaleTopGf"/>, plus one bin for negative readings and one overflow
+/// bin at or above the top. The displayed range (<see cref="MinGf"/> …
+/// <see cref="MaxGf"/>) and bucket width are a <i>view</i>: every bucket, and the
+/// below / above totals, are sums of bins. So changing the bucket width or the
+/// range never loses data, and samples recorded before a range change show up
+/// as soon as the new range covers them. Range edges snap to the bin grid.</para>
 /// <para>Fed one count per scale sample, paired with the current (lag-aligned)
 /// pen state — the caller handles the scale-lag time alignment.</para>
 /// </summary>
@@ -47,10 +50,19 @@ public sealed class AccumulatorController
     public const double MaxPressureDefaultMaxGf = 500.0;
     public const double MaxPressureDefaultWidth = 25.0;
 
-    /// <summary>Bucket widths (gf) accumulated in parallel for the IAF target.</summary>
+    /// <summary>Bucket widths (gf) offered for the IAF target.</summary>
     public static readonly double[] IafBucketWidths = { 1.0, 0.5, 0.25, 0.2, 0.1 };
     /// <summary>Bucket widths (gf) for the Max-pressure target (coarse — high force).</summary>
     public static readonly double[] MaxPressureBucketWidths = { 200.0, 100.0, 50.0, 25.0, 10.0, 5.0 };
+
+    // Fine-bin grid per target. The bin width divides every bucket width and
+    // every range edge the UI can set (IAF center 0.5 / width 1 gf steps; Max
+    // 25 / 50 gf). The top covers the furthest range the UI allows
+    // (CenterMax + WidthMax/2 = 45 gf / 1500 gf) with room for loaded files.
+    public const double IafBinWidthGf         = 0.05;
+    public const double IafScaleTopGf         = 60.0;
+    public const double MaxPressureBinWidthGf = 5.0;
+    public const double MaxPressureScaleTopGf = 2000.0;
 
     private readonly TargetState[] _states;
     private uint _lastPenRaw;
@@ -66,12 +78,14 @@ public sealed class AccumulatorController
     public AccumulatorController()
     {
         _states = new TargetState[2];
-        _states[(int)AccumTarget.Iaf]         = new TargetState(IafBucketWidths, IafDefaultMinGf, IafDefaultMaxGf, IafDefaultWidth);
-        _states[(int)AccumTarget.MaxPressure] = new TargetState(MaxPressureBucketWidths, MaxPressureDefaultMinGf, MaxPressureDefaultMaxGf, MaxPressureDefaultWidth);
+        _states[(int)AccumTarget.Iaf] = new TargetState(IafBucketWidths, IafBinWidthGf, IafScaleTopGf,
+                                                        IafDefaultMinGf, IafDefaultMaxGf, IafDefaultWidth);
+        _states[(int)AccumTarget.MaxPressure] = new TargetState(MaxPressureBucketWidths, MaxPressureBinWidthGf, MaxPressureScaleTopGf,
+                                                                MaxPressureDefaultMinGf, MaxPressureDefaultMaxGf, MaxPressureDefaultWidth);
     }
 
     private TargetState Active => _states[(int)Target];
-    private Layout      Sel    => Active.Sel;
+    private View        Sel    => Active.CurrentView;
 
     /// <summary>Switches which target is measured/displayed. The other target's
     /// data and config are preserved.</summary>
@@ -80,13 +94,18 @@ public sealed class AccumulatorController
     /// <summary>Bucket widths available for the active target (for the UI picker).</summary>
     public IReadOnlyList<double> CurrentBucketWidths => Active.Widths;
 
-    public double MinGf       => Sel.Min;
-    public double MaxGf       => Sel.Max;
-    public double BucketWidth => Sel.Width;
+    /// <summary>Fine-bin width (gf) of a target: 0.05 for IAF, 5 for Max.</summary>
+    public static double BinWidthGf(AccumTarget t) => t == AccumTarget.MaxPressure ? MaxPressureBinWidthGf : IafBinWidthGf;
+    /// <summary>Top of a target's binned scale (gf); readings at or above it share one overflow bin.</summary>
+    public static double ScaleTopGf(AccumTarget t) => t == AccumTarget.MaxPressure ? MaxPressureScaleTopGf : IafScaleTopGf;
+
+    public double MinGf       => Active.MinGf;
+    public double MaxGf       => Active.MaxGf;
+    public double BucketWidth => Active.Width;
     public int    BucketCount => Sel.Under.Length;
 
     /// <summary>Per-bucket count of scale samples taken while the pen was below the
-    /// active target's threshold.</summary>
+    /// active target's threshold (summed from the fine bins).</summary>
     public IReadOnlyList<long> UnderCounts   => Sel.Under;
     /// <summary>Per-bucket count of scale samples taken while the pen was at or over
     /// the active target's threshold.</summary>
@@ -100,58 +119,46 @@ public sealed class AccumulatorController
     public long AboveAtOrOver => Sel.AboveAtOrOver;
 
     /// <summary>Lower edge (gf) of bucket <paramref name="i"/>.</summary>
-    public double BucketLowerGf(int i)  => Sel.Min + i * Sel.Width;
+    public double BucketLowerGf(int i)  => Math.Round(MinGf + i * BucketWidth, 6);
     /// <summary>Upper edge of bucket <paramref name="i"/>. The last bucket is cut
     /// short at the range max when the width doesn't divide the range evenly.</summary>
-    public double BucketUpperGf(int i)  => Math.Min(BucketLowerGf(i) + Sel.Width, Sel.Max);
+    public double BucketUpperGf(int i)  => Math.Min(BucketLowerGf(i) + BucketWidth, MaxGf);
     /// <summary>Centre (gf) of bucket <paramref name="i"/>.</summary>
-    public double BucketCenterGf(int i) => Sel.Min + (i + 0.5) * Sel.Width;
+    public double BucketCenterGf(int i) => MinGf + (i + 0.5) * BucketWidth;
 
-    public long TotalSamples
-    {
-        get
-        {
-            var s = Sel;
-            long t = s.BelowUnder + s.BelowAtOrOver + s.AboveUnder + s.AboveAtOrOver;
-            for (int i = 0; i < s.Under.Length; i++) t += s.Under[i] + s.AtOrOver[i];
-            return t;
-        }
-    }
+    /// <summary>All samples of the active target (every bin, in range or not).</summary>
+    public long TotalSamples => Active.Total;
 
-    /// <summary>Rebuilds and clears every width layout of the <b>active</b> target
-    /// for the given range, then selects the one matching <paramref name="bucketWidth"/>.
-    /// Use for range changes (which can't preserve data).</summary>
+    /// <summary>Sets the active target's range and bucket width. <b>Keeps the
+    /// data</b>: the counts live in fixed fine bins, and the range is only a view
+    /// of them. Edges snap to the bin grid (<see cref="BinWidthGf"/>); min is cut
+    /// off at 0 and max at <see cref="ScaleTopGf"/>.</summary>
     public void Configure(double minGf, double maxGf, double bucketWidth)
-    {
-        Active.Configure(minGf, maxGf, bucketWidth);
-        _lastPenRaw = 0;
-    }
+        => Active.SetView(minGf, maxGf, bucketWidth);
 
-    /// <summary>Switches the active target's displayed bucket width WITHOUT clearing
-    /// — that width's layout is already being accumulated, so data is preserved.</summary>
-    public void SetWidth(double bucketWidth) => Active.SetWidth(bucketWidth);
+    /// <summary>Switches the active target's displayed bucket width (data kept).</summary>
+    public void SetWidth(double bucketWidth) => Active.SetView(Active.MinGf, Active.MaxGf, bucketWidth);
 
-    /// <summary>Zeroes the Under/AtOrOver counts of in-range bucket
-    /// <paramref name="index"/> in the active target's <b>currently selected</b>
-    /// width layout — for cleaning up a noisy bucket. Other width layouts keep
-    /// their own counts (the same samples were bucketed differently there and
-    /// can't be precisely removed). Returns false if the index is out of range.</summary>
+    /// <summary>Zeroes the fine bins under in-range bucket <paramref name="index"/>
+    /// of the active target — for cleaning up a noisy bucket. Because the bins are
+    /// shared, this removes those samples at every bucket width. Returns false if
+    /// the index is out of range.</summary>
     public bool ClearBucket(int index)
     {
-        var s = Sel;
-        if (index < 0 || index >= s.Under.Length) return false;
-        s.Under[index]    = 0;
-        s.AtOrOver[index] = 0;
+        var a = Active;
+        if (index < 0 || index >= Sel.Under.Length) return false;
+        var (from, to) = a.BucketBins(index);
+        a.ClearBins(from, to);
         return true;
     }
 
-    /// <summary>Zeroes the below-range (force &lt; <see cref="MinGf"/>) counts in the
-    /// selected width layout. See <see cref="ClearBucket"/> for the per-width caveat.</summary>
-    public void ClearBelow() { var s = Sel; s.BelowUnder = 0; s.BelowAtOrOver = 0; }
+    /// <summary>Zeroes every bin below the range (force &lt; <see cref="MinGf"/>,
+    /// including negative readings), at every width.</summary>
+    public void ClearBelow() => Active.ClearBins(-1, Active.MinBin);
 
-    /// <summary>Zeroes the above-range (force &gt;= <see cref="MaxGf"/>) counts in the
-    /// selected width layout. See <see cref="ClearBucket"/> for the per-width caveat.</summary>
-    public void ClearAbove() { var s = Sel; s.AboveUnder = 0; s.AboveAtOrOver = 0; }
+    /// <summary>Zeroes every bin at or above the range max (including the
+    /// overflow bin), at every width.</summary>
+    public void ClearAbove() => Active.ClearBins(Active.MaxBin, Active.BinCount + 1);
 
     /// <summary>Tracks the latest pen state; the under/at-or-over classification at
     /// the next scale sample uses this.</summary>
@@ -175,7 +182,7 @@ public sealed class AccumulatorController
     }
 
     /// <summary>Which group the most recent sample landed in (for live cell
-    /// highlighting), evaluated against the active target's selected layout.</summary>
+    /// highlighting), evaluated against the active target's current view.</summary>
     public enum ChangedKind { None, Below, Bucket, Above }
 
     public ChangedKind LastChanged
@@ -183,173 +190,271 @@ public sealed class AccumulatorController
         get
         {
             var a = Active;
-            if (!a.HasLast)          return ChangedKind.None;
-            if (a.LastGf < Sel.Min)  return ChangedKind.Below;
-            if (a.LastGf >= Sel.Max) return ChangedKind.Above;
+            if (!a.HasLast)            return ChangedKind.None;
+            int bin = a.BinOf(a.LastGf);
+            if (bin < a.MinBin)        return ChangedKind.Below;
+            if (bin >= a.MaxBin)       return ChangedKind.Above;
             return ChangedKind.Bucket;
         }
     }
-    public int  LastBucket           => LastChanged == ChangedKind.Bucket ? Sel.BucketIndex(Active.LastGf) : -1;
+    public int  LastBucket           => LastChanged == ChangedKind.Bucket ? Active.BucketOfBin(Active.BinOf(Active.LastGf)) : -1;
     public bool LastUnderIncremented => Active.LastWasUnder;
 
-    /// <summary>Records one scale sample into the active target's width layouts,
+    /// <summary>Records one scale sample into the active target's fine bins,
     /// using the current pen under/at-or-over state.</summary>
     public void OnScaleData(double gf) => Active.Add(gf, isUnder: !IsAtOrOver(_lastPenRaw));
 
     /// <summary>Clears the active target's counts (the other target is preserved).</summary>
     public void Clear()
     {
-        Active.ClearCounts();
+        Active.ClearAll();
         _lastPenRaw = 0;
     }
 
     // ── Save / load (per target) ──────────────────────────────────────────────
 
+    /// <summary>One bucket width's counts over a range (the v1 / v2 file form).</summary>
     public sealed record LayoutCounts(
         double Width, long[] Under, long[] AtOrOver,
         long BelowUnder, long BelowAtOrOver, long AboveUnder, long AboveAtOrOver);
 
+    /// <summary>A target's fine bins (the v3 file form). <see cref="Under"/> /
+    /// <see cref="AtOrOver"/> are the grid bins from 0 gf up (bin i covers
+    /// [i·BinWidth, (i+1)·BinWidth)); may be shorter than the grid (trailing
+    /// zeros trimmed). Negative = readings below 0 gf; Overflow = at or above
+    /// <see cref="ScaleTopGf"/>.</summary>
+    public sealed record BinCounts(
+        double BinWidth, long[] Under, long[] AtOrOver,
+        long NegativeUnder, long NegativeAtOrOver, long OverflowUnder, long OverflowAtOrOver);
+
     /// <summary>The given target's current range + selected width.</summary>
     public (double Min, double Max, double Width) GetConfig(AccumTarget t)
     {
-        var s = _states[(int)t].Sel;
-        return (s.Min, s.Max, s.Width);
+        var s = _states[(int)t];
+        return (s.MinGf, s.MaxGf, s.Width);
     }
 
-    /// <summary>Snapshots every width layout (deep copies) of the given target.</summary>
-    public IReadOnlyList<LayoutCounts> ExportLayouts(AccumTarget t) =>
-        _states[(int)t].Layouts.Select(l => new LayoutCounts(
-            l.Width, (long[])l.Under.Clone(), (long[])l.AtOrOver.Clone(),
-            l.BelowUnder, l.BelowAtOrOver, l.AboveUnder, l.AboveAtOrOver)).ToList();
+    /// <summary>The given target's counts at every bucket width over its current
+    /// range (summed from the bins). Written to files alongside the bins so older
+    /// app versions can still read them.</summary>
+    public IReadOnlyList<LayoutCounts> ExportLayouts(AccumTarget t)
+    {
+        var s = _states[(int)t];
+        return s.Widths.Select(w =>
+        {
+            var v = s.BuildView(w);
+            return new LayoutCounts(w, (long[])v.Under.Clone(), (long[])v.AtOrOver.Clone(),
+                                    v.BelowUnder, v.BelowAtOrOver, v.AboveUnder, v.AboveAtOrOver);
+        }).ToList();
+    }
 
-    /// <summary>Rebuilds the given target's layouts for the range and fills them from
-    /// saved data, selecting <paramref name="selectedWidth"/>.</summary>
+    /// <summary>Snapshot of the given target's fine bins (deep copy, trailing zeros trimmed).</summary>
+    public BinCounts ExportBins(AccumTarget t) => _states[(int)t].ExportBins();
+
+    /// <summary>Replaces the given target's counts with saved fine bins and sets its
+    /// range / width. Bins saved with a different bin width are ignored.</summary>
+    public void ImportBins(AccumTarget t, double minGf, double maxGf, double selectedWidth, BinCounts bins)
+    {
+        var s = _states[(int)t];
+        s.ClearAll();
+        s.SetView(minGf, maxGf, selectedWidth);
+        if (Math.Abs(bins.BinWidth - s.BinWidth) > 1e-9) return;
+        int n = Math.Min(s.BinCount, Math.Min(bins.Under?.Length ?? 0, bins.AtOrOver?.Length ?? 0));
+        for (int i = 0; i < n; i++) { s.Under[i + 1] = bins.Under![i]; s.Over[i + 1] = bins.AtOrOver![i]; }
+        s.Under[0] = bins.NegativeUnder;            s.Over[0] = bins.NegativeAtOrOver;
+        s.Under[s.BinCount + 1] = bins.OverflowUnder; s.Over[s.BinCount + 1] = bins.OverflowAtOrOver;
+        s.Loaded();
+    }
+
+    /// <summary>
+    /// Loads a v1 / v2 file's per-width counts for one range into the fine bins.
+    /// Only one layout is used: the <b>finest</b> width present (most detail).
+    /// Each of its buckets' counts go into the single fine bin that holds the
+    /// bucket's <b>centre</b>, so re-bucketing at that width or any coarser one
+    /// over the same range gives back the saved numbers exactly; a finer width
+    /// shows each saved bucket's counts in its middle sub-bucket (the file holds
+    /// no finer detail). Its below / above totals go into the negative / overflow
+    /// bins, so they stay "outside the range" whatever range is chosen later
+    /// (their actual forces weren't saved). The range edges snap to the bin grid.
+    /// </summary>
     public void ImportLayouts(
         AccumTarget t, double minGf, double maxGf, double selectedWidth, IReadOnlyList<LayoutCounts> layouts)
     {
-        var state = _states[(int)t];
-        state.Configure(minGf, maxGf, selectedWidth);
-        foreach (var lc in layouts)
+        var s = _states[(int)t];
+        s.ClearAll();
+        s.SetView(minGf, maxGf, selectedWidth);
+
+        var finest = layouts.Where(l => l.Width > 0 && l.Under is not null && l.AtOrOver is not null)
+                            .OrderBy(l => l.Width).FirstOrDefault();
+        if (finest is null) { s.Invalidate(); return; }
+
+        double lo = Math.Max(0, minGf);
+        int n = Math.Min(finest.Under.Length, finest.AtOrOver.Length);
+        for (int i = 0; i < n; i++)
         {
-            var target = Array.Find(state.Layouts, l => Math.Abs(l.Width - lc.Width) < 1e-9);
-            if (target is null) continue;
-            int n = Math.Min(target.Under.Length, Math.Min(lc.Under?.Length ?? 0, lc.AtOrOver?.Length ?? 0));
-            for (int i = 0; i < n; i++) { target.Under[i] = lc.Under![i]; target.AtOrOver[i] = lc.AtOrOver![i]; }
-            target.BelowUnder = lc.BelowUnder;   target.BelowAtOrOver = lc.BelowAtOrOver;
-            target.AboveUnder = lc.AboveUnder;   target.AboveAtOrOver = lc.AboveAtOrOver;
+            double a = lo + i * finest.Width;
+            if (a >= maxGf) break;
+            double b = Math.Min(a + finest.Width, maxGf);
+            int bin = s.BinOf((a + b) / 2);
+            s.Under[bin + 1] += finest.Under[i];
+            s.Over[bin + 1]  += finest.AtOrOver[i];
         }
+        s.Under[0] += finest.BelowUnder;              s.Over[0] += finest.BelowAtOrOver;
+        s.Under[s.BinCount + 1] += finest.AboveUnder; s.Over[s.BinCount + 1] += finest.AboveAtOrOver;
+        s.Loaded();
     }
 
-    /// <summary>One target's parallel width layouts over a shared force range.</summary>
+    // ── Internals ─────────────────────────────────────────────────────────────
+
+    /// <summary>One target: its fine bins and its current view (range + width).</summary>
     private sealed class TargetState
     {
         public readonly double[] Widths;
-        public Layout[] Layouts = [];
-        public int      Selected;
+        public readonly double   BinWidth;
+        /// <summary>Grid bins over [0, top). Arrays hold BinCount + 2 entries:
+        /// [0] = negative readings, [1..BinCount] = grid bins, [BinCount+1] = overflow.</summary>
+        public readonly int      BinCount;
+        public readonly long[]   Under, Over;
+
+        // View: range as grid-bin indices [MinBin, MaxBin) and the bucket width.
+        public int    MinBin, MaxBin;
+        public double Width;
+        private int   _binsPerBucket = 1;
 
         public double LastGf;
         public bool   LastWasUnder;
         public bool   HasLast;
+        public long   Total;
 
-        public TargetState(double[] widths, double min, double max, double width)
+        private View? _view;
+
+        public TargetState(double[] widths, double binWidth, double top, double min, double max, double width)
         {
-            Widths = widths;
-            Configure(min, max, width);
+            Widths   = widths;
+            BinWidth = binWidth;
+            BinCount = (int)Math.Round(top / binWidth);
+            Under    = new long[BinCount + 2];
+            Over     = new long[BinCount + 2];
+            SetView(min, max, width);
         }
 
-        public Layout Sel => Layouts[Selected];
+        public double MinGf => Math.Round(MinBin * BinWidth, 6);
+        public double MaxGf => Math.Round(MaxBin * BinWidth, 6);
 
-        public void Configure(double minGf, double maxGf, double bucketWidth)
+        public View CurrentView => _view ??= BuildView(Width);
+
+        public void Invalidate() => _view = null;
+
+        /// <summary>Grid bin of a force: -1 below 0, BinCount at or above the top.
+        /// A small epsilon keeps a reading exactly on an edge (0.15 gf) in the bin
+        /// that starts there despite floating-point division.</summary>
+        public int BinOf(double gf)
         {
-            if (minGf < 0)      minGf = 0;
-            if (maxGf <= minGf) maxGf = minGf + (bucketWidth > 0 ? bucketWidth : Widths[0]);
-
-            Layouts = new Layout[Widths.Length];
-            for (int i = 0; i < Widths.Length; i++)
-                Layouts[i] = new Layout(minGf, maxGf, Widths[i]);
-
-            Selected = SelectIndex(bucketWidth);
-            ResetLast();
+            if (gf < 0) return -1;
+            double q = Math.Floor(gf / BinWidth + 1e-9);
+            return q >= BinCount ? BinCount : (int)q;
         }
 
-        public void SetWidth(double width) => Selected = SelectIndex(width);
-
-        private int SelectIndex(double width)
+        public void SetView(double minGf, double maxGf, double width)
         {
-            int best = 0;
-            double bestDist = double.MaxValue;
-            for (int i = 0; i < Widths.Length; i++)
+            width = SelectWidth(width);
+            int k = Math.Max(1, (int)Math.Round(width / BinWidth));
+            int lo = (int)Math.Round(Math.Max(0, minGf) / BinWidth);
+            int hi = (int)Math.Round(maxGf / BinWidth);
+            lo = Math.Clamp(lo, 0, BinCount - 1);
+            hi = Math.Clamp(hi, lo + 1, BinCount);
+            MinBin = lo; MaxBin = hi; Width = width; _binsPerBucket = k;
+            Invalidate();
+        }
+
+        private double SelectWidth(double width)
+        {
+            double best = Widths[0], bestDist = double.MaxValue;
+            foreach (var w in Widths)
             {
-                double d = Math.Abs(Widths[i] - width);
-                if (d < 1e-9) return i;
-                if (d < bestDist) { bestDist = d; best = i; }
+                double d = Math.Abs(w - width);
+                if (d < 1e-9) return w;
+                if (d < bestDist) { bestDist = d; best = w; }
             }
             return best;
         }
 
+        /// <summary>Grid-bin range [from, to) of bucket <paramref name="i"/> in the current view.</summary>
+        public (int From, int To) BucketBins(int i)
+        {
+            int from = MinBin + i * _binsPerBucket;
+            return (from, Math.Min(from + _binsPerBucket, MaxBin));
+        }
+
+        public int BucketOfBin(int bin) => (bin - MinBin) / _binsPerBucket;
+
+        /// <summary>Buckets of <paramref name="width"/> over the current range, summed from the bins.</summary>
+        public View BuildView(double width)
+        {
+            int k = Math.Max(1, (int)Math.Round(width / BinWidth));
+            int count = Math.Max(1, (MaxBin - MinBin + k - 1) / k);   // short last bucket if uneven
+            var v = new View(new long[count], new long[count]);
+            for (int b = MinBin; b < MaxBin; b++)
+            {
+                int i = (b - MinBin) / k;
+                v.Under[i]    += Under[b + 1];
+                v.AtOrOver[i] += Over[b + 1];
+            }
+            for (int j = 0; j <= MinBin; j++)            { v.BelowUnder += Under[j]; v.BelowAtOrOver += Over[j]; }   // [0] = negative + bins below min
+            for (int j = MaxBin + 1; j <= BinCount + 1; j++) { v.AboveUnder += Under[j]; v.AboveAtOrOver += Over[j]; }   // bins ≥ max + overflow
+            return v;
+        }
+
         public void Add(double gf, bool isUnder)
         {
-            foreach (var layout in Layouts) layout.Add(gf, isUnder);
-            LastGf = gf;
-            LastWasUnder = isUnder;
-            HasLast = true;
+            int j = BinOf(gf) + 1;
+            if (isUnder) Under[j]++; else Over[j]++;
+            Total++;
+            LastGf = gf; LastWasUnder = isUnder; HasLast = true;
+            Invalidate();
         }
 
-        public void ClearCounts()
+        /// <summary>Zeroes grid bins [from, to); -1 = the negative bin, BinCount = overflow.</summary>
+        public void ClearBins(int from, int to)
         {
-            foreach (var layout in Layouts) layout.ClearCounts();
-            ResetLast();
+            for (int b = Math.Max(-1, from); b < Math.Min(to, BinCount + 1); b++)
+            {
+                Total -= Under[b + 1] + Over[b + 1];
+                Under[b + 1] = 0; Over[b + 1] = 0;
+            }
+            Invalidate();
         }
 
-        private void ResetLast()
+        public void ClearAll()
         {
-            LastGf = 0;
-            LastWasUnder = false;
-            HasLast = false;
+            Array.Clear(Under); Array.Clear(Over);
+            Total = 0;
+            LastGf = 0; LastWasUnder = false; HasLast = false;
+            Invalidate();
+        }
+
+        /// <summary>After bins were filled directly (file load): recount and redraw.</summary>
+        public void Loaded()
+        {
+            long t = 0;
+            for (int j = 0; j < Under.Length; j++) t += Under[j] + Over[j];
+            Total = t;
+            Invalidate();
+        }
+
+        public BinCounts ExportBins()
+        {
+            int last = BinCount;   // trim trailing empty grid bins
+            while (last > 0 && Under[last] == 0 && Over[last] == 0) last--;
+            return new BinCounts(BinWidth, Under[1..(last + 1)], Over[1..(last + 1)],
+                                 Under[0], Over[0], Under[BinCount + 1], Over[BinCount + 1]);
         }
     }
 
-    /// <summary>One bucket width's counts over a fixed range. "Under"/"AtOrOver" are
-    /// the threshold counters for whichever target owns this layout (IAF: 0% vs &gt;0%;
-    /// Max pressure: &lt;max vs at-max).</summary>
-    private sealed class Layout
+    /// <summary>Buckets of one width over the current range, summed from the bins.</summary>
+    private sealed class View(long[] under, long[] atOrOver)
     {
-        public readonly double Min, Max, Width;
-        public readonly long[] Under, AtOrOver;
+        public readonly long[] Under = under, AtOrOver = atOrOver;
         public long BelowUnder, BelowAtOrOver, AboveUnder, AboveAtOrOver;
-
-        public Layout(double min, double max, double width)
-        {
-            Min = min; Max = max; Width = width;
-            // Ceiling, so a width that doesn't divide the range evenly gets a
-            // short last bucket instead of a mislabelled, overstretched one.
-            int count = Math.Max(1, (int)Math.Ceiling((max - min) / width - 1e-9));
-            Under    = new long[count];
-            AtOrOver = new long[count];
-        }
-
-        public int BucketIndex(double gf)
-        {
-            int b = (int)((gf - Min) / Width);
-            return b < 0 ? 0 : (b >= Under.Length ? Under.Length - 1 : b);
-        }
-
-        public void Add(double gf, bool isUnder)
-        {
-            if (gf < Min)       { if (isUnder) BelowUnder++; else BelowAtOrOver++; }
-            else if (gf >= Max) { if (isUnder) AboveUnder++; else AboveAtOrOver++; }
-            else
-            {
-                int b = BucketIndex(gf);
-                if (isUnder) Under[b]++; else AtOrOver[b]++;
-            }
-        }
-
-        public void ClearCounts()
-        {
-            Array.Clear(Under);
-            Array.Clear(AtOrOver);
-            BelowUnder = BelowAtOrOver = AboveUnder = AboveAtOrOver = 0;
-        }
     }
 }

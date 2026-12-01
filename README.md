@@ -29,7 +29,7 @@ Set up the capture in the **MODE** ribbon section (Measure target + Start/Clear)
 | Control | What it does |
 |---|---|
 | **Range (gf)** | The force window to bucket, min/max (default **0–10 gf**, half-open `[min, max)`). Samples below `min` and at/above `max` are counted in dedicated **below** / **above** buckets. |
-| **Bucket size** | Bucket width: **1 / 0.5 / 0.25 / 0.2 / 0.1 gf** (default **0.5**). All widths accumulate simultaneously, so changing the bucket size re-displays the same samples at the new width without clearing the data; only changing the **range** resets. |
+| **Bucket size** | Bucket width: **1 / 0.5 / 0.25 / 0.2 / 0.1 gf** (default **0.5**). Changing the bucket size or the range never clears the data: samples are kept in fine bins across the whole scale and re-sorted into whatever range and bucket size you pick. |
 
 **Scale-lag compensation** (time-align the pen feed to the slower/lagging scale by the measured response lag, `ScaleSessionManager.ResponseLagMs = 245 ms`, from **Tools ▸ Measure Scale Lag**) is on by default and toggled in **Tools ▸ Options**.
 
@@ -42,11 +42,11 @@ The **centre chart** plots each bucket's activation fraction (0–100%) as marke
 | **OVER** | Samples in this bucket at or over the threshold (pen on / at max). |
 | **%** | Activation fraction for the bucket — the share that were over the threshold. |
 
-Rows with ≥ 50 total samples are tinted by the **%** value — **≤ 20% → very light blue**, **≥ 80% → very light purple**; other rows use zebra striping. The just-changed cell highlights orange.
+Rows with ≥ 50 total samples are tinted by the **%** value — **≤ 20% → very light blue**, **≥ 80% → very light amber**; other rows use zebra striping. The just-changed cell highlights orange.
 
-While in Accumulator mode the ribbon's **PEN PRESSURE** and **SCALE PRESSURE** value readouts are tinted live by the current classification — **very light blue when the pen is under** the active target's threshold, **very light purple when at or over** it — so you can see the threshold crossing as you press.
+While in Accumulator mode the ribbon's **PEN PRESSURE** and **SCALE PRESSURE** value readouts are tinted live by the current classification — **very light blue when the pen is under** the active target's threshold, **very light amber when at or over** it — so you can see the threshold crossing as you press.
 
-**Cleaning up noise:** right-click a node on the chart to delete that bucket, or right-click a row in the BUCKETS table to erase its data (including the `< min` / `≥ max` rows). Clearing affects the **currently displayed** bucket width; the other widths keep their own independently-accumulated counts.
+**Cleaning up noise:** right-click a node on the chart to delete that bucket, or right-click a row in the BUCKETS table to erase its data (including the `< min` / `≥ max` rows). Erasing removes those samples at every bucket size.
 
 Detection logic lives in `AccumulatorController` (`PenPressureProfiler/Detection/AccumulatorController.cs`).
 

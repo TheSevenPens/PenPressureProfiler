@@ -92,9 +92,9 @@ scaleWindowDepth = max(2, MinStableMs / 115 + 1)   ← ~8.7 Hz scale readings
 
 **Bucket** — A fixed physical-force bin. The accumulator covers a `[min, max)` range divided into bins of a selectable width (per-target sets above). Samples outside the range are tallied in the **below** (`< min`) and **above** (`≥ max`) rows.
 
-**Bucket-size preservation** — All four bucket widths are accumulated simultaneously from the same samples, so **changing the bucket size preserves the data** — it just re-displays the existing tallies at the new width. Only changing the **range** resets the accumulated counts.
+**Fine bins** — How the accumulator stores its data: per target, under / at-or-over counts in fixed bins across the whole force scale (0.05 gf for IAF up to 60 gf, 5 gf for Max up to 2000 gf, plus a below-0 and an overflow bin). Buckets and the below / above rows are sums of bins, so **changing the bucket size or the range preserves the data**; only Clear and right-click erasing remove it. Saved in accumulator files from version 3.
 
-**Bucket row tints** — In the BUCKETS table, a row is tinted once it has **≥ 50 samples**: **≤ 20% on** → very light blue, **≥ 80% on** → very light purple; otherwise the rows zebra-stripe. The active cell is highlighted orange.
+**Bucket row tints** — In the BUCKETS table, a row is tinted once it has **≥ 50 samples**: **≤ 20% on** → very light blue, **≥ 80% on** → very light amber; otherwise the rows zebra-stripe. The active cell is highlighted orange.
 
 **Activation fraction / % column** — Per bucket, `at-or-over / (under + at-or-over)`, expressed as **0–100%** and shown in the BUCKETS table's **%** column. The share of samples in that bucket that were at or over the threshold. The threshold force is read off this column — the bucket where the **%** crosses ~50%. (Earlier builds also showed a count-weighted logistic-fit estimate / crossover fallback; these were removed because the fit picked the threshold poorly.)
 

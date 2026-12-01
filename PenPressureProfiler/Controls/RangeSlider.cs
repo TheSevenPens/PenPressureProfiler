@@ -14,8 +14,8 @@ namespace PenPressureProfiler.Controls;
 /// Values snap to <see cref="Step"/>.
 ///
 /// The handles move live while dragging, but <see cref="RangeCommitted"/> only
-/// fires when the drag ends (or per wheel notch). A range change clears the
-/// accumulator, so it must not fire continuously mid-drag.
+/// fires when the drag ends (or per wheel notch), so a range change isn't
+/// applied continuously mid-drag.
 /// </summary>
 public sealed class RangeSlider : Control
 {
