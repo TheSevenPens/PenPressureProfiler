@@ -2268,31 +2268,18 @@ public partial class MainWindow : Window
     private const double AccumRowLowOnPct   = 20.0;
     private const double AccumRowHighOnPct  = 80.0;
 
-    // Stable row set for the table; built once per span (bucket count), then the
-    // counts / change-tint are updated in place so rows never shift.
+    // Stable row set for the table: rebuilt only when the labels change (range or
+    // bucket width), then the counts / change-tint are updated in place so rows
+    // never shift.
     private List<AccumulatorRow>? _accumRows;
 
-    /// <summary>Builds the fixed row set for the configured span — an out-of-range
-    /// "&lt; min" row, one row per bucket, and an out-of-range "&gt;= max" row — all
-    /// initialised to zero, so rows never shift and missing ranges show as 0/0.</summary>
-    private void BuildAccumulatorRows(int n)
+    /// <summary>Builds the fixed row set — an out-of-range "&lt; min" row, one row
+    /// per bucket, and an out-of-range "&gt;= max" row — all initialised to zero,
+    /// so rows never shift and missing ranges show as 0/0.</summary>
+    private void BuildAccumulatorRows(string[] labels)
     {
-        var rows = new List<AccumulatorRow>(n + 2);
-
-        // Below-range row (top). Zebra is assigned by absolute row position.
-        rows.Add(new AccumulatorRow($"< {_accumulatorController.MinGf:F2}", AccumRowEven));
-        for (int i = 0; i < n; i++)
-        {
-            double lo = _accumulatorController.BucketLowerGf(i);
-            double hi = _accumulatorController.BucketUpperGf(i);
-            int    r  = i + 1;   // +1 for the below row at index 0
-            IBrush rowBg = (r % 2 == 0) ? AccumRowEven : AccumRowOdd;
-            rows.Add(new AccumulatorRow($"{lo:F2} < {hi:F2}", rowBg));
-        }
-        // Above-range row (bottom).
-        IBrush aboveBg = ((n + 1) % 2 == 0) ? AccumRowEven : AccumRowOdd;
-        rows.Add(new AccumulatorRow($"≥ {_accumulatorController.MaxGf:F2}", aboveBg));
-
+        // Zebra by absolute row position (row 0 is the below-range row).
+        var rows = labels.Select((l, r) => new AccumulatorRow(l, r % 2 == 0 ? AccumRowEven : AccumRowOdd)).ToList();
         _accumRows = rows;
         listBox_accum_table.ItemsSource = rows;
     }
@@ -2300,7 +2287,10 @@ public partial class MainWindow : Window
     private void UpdateAccumulatorTable()
     {
         int n = _accumulatorController.BucketCount;
-        if (_accumRows is null || _accumRows.Count != n + 2) BuildAccumulatorRows(n);
+        // Compare labels, not just the row count: moving the range (e.g. Center)
+        // keeps the count but must relabel the rows (it used to leave stale labels).
+        var labels = AccumulatorRow.Labels(_accumulatorController);
+        if (AccumulatorRow.NeedsRebuild(_accumRows, labels)) BuildAccumulatorRows(labels);
 
         var  under    = _accumulatorController.UnderCounts;
         var  atOrOver = _accumulatorController.AtOrOverCounts;
