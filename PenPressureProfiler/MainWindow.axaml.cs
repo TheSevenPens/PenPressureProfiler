@@ -352,9 +352,30 @@ public partial class MainWindow : Window
     {
         _penManager.Stop();
         row_tablet.State = DotState.Inactive;
+        reading_pressure_max.Value = "-";
         if (_apis.Count == 0 || ApiCombo.SelectedIndex < 0) return;
         _penManager.Start(_apis[ApiCombo.SelectedIndex]);
         row_tablet.State = _penManager.IsRunning ? DotState.Active : DotState.Inactive;
+        UpdateTabletMaxPressure(_apis[ApiCombo.SelectedIndex]);
+    }
+
+    /// <summary>
+    /// Shows the tablet's max raw pressure in the status bar. WinTab reports it
+    /// through WTInfo(WTI_DEVICES, DVC_NPRESSURE) as the AXIS axMax, which
+    /// WinPenKit exposes as <c>IPenSession.MaxPressure</c>. The number of
+    /// pressure levels is axMax + 1 (e.g. 8191 → 8192 levels). The pointer
+    /// backend has no driver-reported max, so it shows "-" there.
+    /// </summary>
+    private void UpdateTabletMaxPressure(InputApi api)
+    {
+        int  max    = _penManager.MaxPressure;
+        bool wintab = api is InputApi.WintabSystem or InputApi.WintabDigitizer;
+        bool known  = wintab && _penManager.IsRunning && max > 0;
+
+        reading_pressure_max.Value = known ? max.ToString() : "-";
+        ToolTip.SetTip(reading_pressure_max, known
+            ? $"Tablet max raw pressure reported by WinTab (DVC_NPRESSURE axMax): {max}.\n{(long)max + 1:N0} pressure levels."
+            : "Tablet max raw pressure reported by WinTab. WinTab only.");
     }
 
     private void ApiCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)

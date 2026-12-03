@@ -86,6 +86,11 @@
                 <TextBlock Classes="status-group" Text="PRESSURE"/>
                 <controls:LabeledReading x:Name="reading_pressure_raw"
                                          Caption="Raw" CaptionWidth="28" ValueWidth="44"/>
+                <!-- Tablet max raw pressure from WinTab (DVC_NPRESSURE axMax). Set
+                     when the pen session starts; "-" on non-WinTab backends. -->
+                <controls:LabeledReading x:Name="reading_pressure_max"
+                                         Caption="Max" CaptionWidth="30" ValueWidth="44" Value="-"
+                                         ToolTip.Tip="Tablet max raw pressure reported by WinTab. WinTab only."/>
                 <controls:LabeledReading x:Name="reading_pressure_norm"
                                          Caption="Norm" CaptionWidth="34" ValueWidth="58"/>
                 <controls:LabeledReading x:Name="reading_pressure_smooth"
