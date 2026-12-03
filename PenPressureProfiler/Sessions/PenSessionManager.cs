@@ -32,12 +32,31 @@ public sealed class PenSessionManager : IDisposable
 
     public bool IsRunning => _session is not null && _timer is not null;
 
+    private InputApi _api;
+
     /// <summary>
-    /// Driver-reported maximum raw pressure value, or 0 if no session is
-    /// currently running. The pen reports exactly this raw value when logical
-    /// pressure is saturated at 100%.
+    /// Driver-reported maximum raw pressure value (WinTab: DVC_NPRESSURE
+    /// axMax), or 0 if no session is currently running.
     /// </summary>
-    public int MaxPressure => _session?.MaxPressure ?? 0;
+    public int DriverMaxPressure => _session?.MaxPressure ?? 0;
+
+    /// <summary>Max-pressure override from Settings. Applies to WinTab only;
+    /// see <see cref="MaxPressureMath"/>.</summary>
+    public bool MaxPressureOverrideEnabled { get; set; }
+    public int? MaxPressureOverride        { get; set; }
+
+    public bool IsWintab => _api is InputApi.WintabSystem or InputApi.WintabDigitizer;
+
+    /// <summary>True when the override is replacing the driver's max.</summary>
+    public bool IsMaxPressureOverridden =>
+        IsWintab && MaxPressureMath.IsActive(MaxPressureOverrideEnabled, MaxPressureOverride, DriverMaxPressure);
+
+    /// <summary>
+    /// Max raw pressure used for normalization (100%) and the accumulator's
+    /// max target: the override when active, else the driver's value. 0 if no
+    /// session is running.
+    /// </summary>
+    public int MaxPressure => IsMaxPressureOverridden ? MaxPressureOverride!.Value : DriverMaxPressure;
 
     public PenSessionManager(
         Control                    penInputSurface,
@@ -96,6 +115,7 @@ public sealed class PenSessionManager : IDisposable
             }
 
             _session = session;
+            _api     = api;
             _timer   = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PollIntervalMs) };
             _timer.Tick += OnTick;
             _timer.Start();
@@ -174,11 +194,11 @@ public sealed class PenSessionManager : IDisposable
             _prevBarrel1 = curBarrel1;
             _prevBarrel2 = curBarrel2;
 
-            double maxPressure = _session.MaxPressure;
+            int    maxPressure = MaxPressure;
             double normalized  = 0;
             foreach (var pt in points)
             {
-                normalized = pt.Pressure / maxPressure;
+                normalized = MaxPressureMath.Normalize(pt.Pressure, maxPressure);
                 _ma.AddSample(normalized);
             }
 

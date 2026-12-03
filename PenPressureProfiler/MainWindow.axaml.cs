@@ -229,6 +229,7 @@ public partial class MainWindow : Window
             PenInputSurface,
             OnPenDataReceived,
             ShowMessageAsync);
+        InitMaxPressureOverride();
 
         _scaleManager  = new ScaleSessionManager(OnScaleReading, ShowMessageAsync);
         _sessionLogger = new SessionLogger(LogDirectory);
@@ -352,9 +353,11 @@ public partial class MainWindow : Window
     {
         _penManager.Stop();
         row_tablet.State = DotState.Inactive;
+        UpdateTabletMaxPressure();
         if (_apis.Count == 0 || ApiCombo.SelectedIndex < 0) return;
         _penManager.Start(_apis[ApiCombo.SelectedIndex]);
         row_tablet.State = _penManager.IsRunning ? DotState.Active : DotState.Inactive;
+        UpdateTabletMaxPressure();
     }
 
     private void ApiCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
