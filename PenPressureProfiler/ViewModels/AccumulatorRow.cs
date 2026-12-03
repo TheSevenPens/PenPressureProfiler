@@ -48,6 +48,29 @@ public sealed class AccumulatorRow : INotifyPropertyChanged
     private IBrush _atOrOverBg;
     public IBrush AtOrOverBg { get => _atOrOverBg; set => Set(ref _atOrOverBg, value, nameof(AtOrOverBg)); }
 
+    /// <summary>The PHYS labels of the table for the active target's current view:
+    /// "&lt; min", one "lo &lt; hi" per bucket, then "≥ max".</summary>
+    public static string[] Labels(AccumulatorController c)
+    {
+        int n = c.BucketCount;
+        var labels = new string[n + 2];
+        labels[0] = $"< {c.MinGf:F2}";
+        for (int i = 0; i < n; i++) labels[i + 1] = $"{c.BucketLowerGf(i):F2} < {c.BucketUpperGf(i):F2}";
+        labels[n + 1] = $"≥ {c.MaxGf:F2}";
+        return labels;
+    }
+
+    /// <summary>Whether the table's rows must be rebuilt for <paramref name="labels"/>.
+    /// Compares the labels, not just the row count: moving the range without
+    /// changing the number of buckets must relabel the rows.</summary>
+    public static bool NeedsRebuild(IReadOnlyList<AccumulatorRow>? rows, IReadOnlyList<string> labels)
+    {
+        if (rows is null || rows.Count != labels.Count) return true;
+        for (int i = 0; i < labels.Count; i++)
+            if (rows[i].Phys != labels[i]) return true;
+        return false;
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private void Set<T>(ref T field, T value, string name)

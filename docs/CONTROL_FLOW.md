@@ -176,8 +176,9 @@ pen at 100%). The force where "at-or-over" overtakes "under" (the per-bucket **%
 column crossing ~50%) is the threshold, read directly off the BUCKETS table.
 One `AccumulatorController` holds **two target states** (IAF, MaxPressure), each with
 its own range, bucket-width set and data; only the active `Target` accumulates.
-Within the active target, every bucket width is counted at once; the scale stream
-drives the counting and the pen stream supplies the under/at-or-over state.
+Within the active target, samples are counted into fixed fine bins across the
+whole scale; the range and bucket width are views summed from them. The scale
+stream drives the counting and the pen stream supplies the under/at-or-over state.
 
 ```
 btn_accumulator_enable_Click             ← Start / Stop toggle
@@ -197,9 +198,7 @@ comboBox_accum_target_Changed → SetTarget(IAF | MaxPressure); SyncAccumUiToAct
 
 comboBox_accum_bucket_Changed / accum_range_Changed → ApplyAccumulatorConfig()
    width = parsed from the bucket-size picker (active target's set)
-   rangeSame = min/max unchanged?
-   if rangeSame: _accumulatorController.SetWidth(width)    ← select that layout, NO clear (data preserved)
-   else:         _accumulatorController.Configure(min, max, width)   ← rebuild + clear the ACTIVE target's layouts
+   _accumulatorController.Configure(min, max, width)   ← new view of the fine bins, NO clear (data preserved)
    InitializeAccumulatorPlot(); RefreshAccumulatorPlot(); UpdateAccumulatorData()
 
 accum_range_Wheel → nudge the field by ±Increment (×5 with Shift); step is
@@ -217,13 +216,13 @@ OnScaleReading(record)                     ← drives the counting (one count / 
          FlushPenLagQueue(now − τ)          ← release queued pen events older than τ
                                               so the pen state matches the late scale
       if not _accumRequireProximity or _penPresent:   ← proximity gate (Tools ▸ Options; off by default)
-         AccumulatorController.OnScaleData(gf)      ← feeds the active target's width layouts
+         AccumulatorController.OnScaleData(gf)      ← feeds the active target's fine bins
          isUnder = !IsAtOrOver(_lastPenRaw)   (at-or-over = ThresholdRaw>0 && raw ≥ ThresholdRaw)
-         foreach layout: layout.Add(gf, isUnder)
-            gf < MinGf  → below(<min): BelowUnder/BelowAtOrOver++   ← out-of-range counters
-            gf ≥ MaxGf  → above(≥max): AboveUnder/AboveAtOrOver++
-            else        → bucket b = (gf−MinGf)/Width;
-                          Under[b]++ or AtOrOver[b]++
+         bin = gf < 0 → negative bin; gf ≥ scale top → overflow bin;
+               else floor(gf / BinWidth)        (0.05 gf IAF, 5 gf Max)
+         Under[bin]++ or Over[bin]++
+         (buckets / below / above for the current range are summed from the
+          bins when the table / charts next read them)
       (no refresh here — the chart refresh is driven from OnScaleReading below)
 
 OnPenDataReceived(d)                        ← supplies the on/off state only
@@ -338,10 +337,11 @@ Drag-and-drop is wired in the ctor: `AddHandler(DragDrop.DropEvent, OnDrop)`. Th
 drop handler picks the first `.json` file from the payload and routes it through
 `LoadFromStorageFileAsync`, which loads it as a `StabilitySnapshotFile` (same path
 as the file picker). The accumulator has its own JSON (`AccumulatorSnapshotFile`,
-v2) saved/loaded via the accumulator pane's Save/Load: **both targets** (IAF +
-MaxPressure) with all their width layouts, via `AccumulatorController.ExportLayouts`
-/ `ImportLayouts(target, …)`. Legacy v1 (single-IAF) and the old `"Saturation"`
-target string still load.
+v3) saved/loaded via the accumulator pane's Save/Load through
+`AccumulatorSnapshotIo`: **both targets** (IAF + MaxPressure) with their fine bins
+(`ExportBins` / `ImportBins`) plus per-width layouts for older apps. v2 and legacy
+v1 (single-IAF) files, and the old `"Saturation"` target string, still load
+(`ImportLayouts`: finest layout, counts at each bucket's centre bin).
 
 ---
 

@@ -22,6 +22,9 @@
     body.is-adjust .adjust { display: flex; }
     body.is-adjust .hint.adjust { display: block; }
     body.is-adjust .page-row { display: none; }
+    .overview { display: none; }
+    body.is-overview .hint.overview { display: block; }
+    body.is-overview .page-row { display: none; }
   </style>
 </head>
 <body>
@@ -54,8 +57,13 @@
   <div class="hint adjust">Acts on whichever of IAF or Max is showing in the app
     (dimmed on other pages; it never switches pages).
     One step per press. Center: 0.5 gf (IAF) or 25 gf (Max).
-    Width: 1 gf (IAF) or 50 gf (Max). Bucket: the next size. Changing center or
-    width clears that page's buckets, as in the app; the bucket size keeps them.</div>
+    Width: 1 gf (IAF) or 50 gf (Max). Bucket: the next size. All of them keep
+    the data, as in the app.</div>
+  <!-- Overview keys only (no settings) -->
+  <div class="hint overview" style="margin-left: 12px">Each press shows the next range overview
+    chart (Zoom strip → Curve → Minimap) on whichever of IAF or Max is showing.
+    The key shows the current chart; it's dimmed on other pages and never
+    switches pages. The choice is shared by both pages, like the app's tabs.</div>
   <div class="row">
     <label>App</label>
     <div class="status"><span id="dot" class="dot"></span><span id="status">Checking…</span></div>
@@ -83,6 +91,8 @@
       actionUuid = action.action;
       if (actionUuid.endsWith('.adjust')) {
         document.body.classList.add('is-adjust');
+      } else if (actionUuid.endsWith('.overview')) {
+        document.body.classList.add('is-overview');
       }
       showSettings(action.payload.settings || {});
 
@@ -126,6 +136,7 @@
     }
 
     function saveSettings() {
+      if (document.body.classList.contains('is-overview')) return;   // no settings
       const payload = document.body.classList.contains('is-adjust')
         ? { setting: $('setting').value, direction: $('direction').value }
         : { target: $('target').value };

@@ -45,6 +45,9 @@ For wiring see [CONTROL_FLOW.md](CONTROL_FLOW.md).
 │                                                   │ │ │ Body: listBox_accum_  │ │  │
 │                                                   │ │ │       table           │ │  │
 │                                                   │ │ └───────────────────────┘ │  │
+│                                                   │ │ right of it:              │  │
+│                                                   │ │  seg_range_overview tabs  │  │
+│                                                   │ │  chart_range_overview     │  │
 │                                                   │ └───────────────────────────┘  │
 └──────────────────────────────────────────────────┴────────────────────────────────┘
 ```
@@ -91,7 +94,7 @@ heading wrapper) — it holds two overlapping `DockPanel`s, one per mode, each a
 
 All PEN and PEN PRESSURE live readouts blank to a placeholder (`--`) when the pen is not present (no recent packets and tip up), so a lifted pen never leaves stale values; the gauge resets to 0.
 
-In **Accumulator mode** the three PEN PRESSURE value slots and the SCALE PRESSURE `reading_phys_pressure` slot are tinted live by the under/at-or-over classification (`AccumulatorController.IsAtOrOver(raw)`): very light blue under the threshold, very light purple at/over it, via `LabeledReading.ValueBackground` (which also forces dark `#222` value text for contrast). Driven by `ApplyAccumulatorPressureTint` from the pen tick; cleared outside Accumulator mode or when the pen lifts.
+In **Accumulator mode** the three PEN PRESSURE value slots and the SCALE PRESSURE `reading_phys_pressure` slot are tinted live by the under/at-or-over classification (`AccumulatorController.IsAtOrOver(raw)`): very light blue under the threshold, very light amber at/over it, via `LabeledReading.ValueBackground` (which also forces dark `#222` value text for contrast). Driven by `ApplyAccumulatorPressureTint` from the pen tick; cleared outside Accumulator mode or when the pen lifts.
 | `reading_phys_pressure` | LabeledReading | SCALE PRESSURE group — latest scale gf |
 | `reading_scale_rate` | LabeledReading | SCALE PRESSURE group — scale readings/s |
 | `comboBox_view_mode` | ComboBox | MODE group — mode picker (**Curve** / **Time series** / **Accumulator**); selects which centre chart + right panel are visible via `SetActiveTab()` |
@@ -133,7 +136,10 @@ In **Accumulator mode** the three PEN PRESSURE value slots and the SCALE PRESSUR
 | `listBox_stability_captures` | ListBox | Curve body — one `EstimateCard` per `StabilityCapture`: `#N`, segments (gf → %, `×Count`), ✕ delete (`btn_stability_card_delete_Click`) |
 | `reading_accum_samples` | LabeledReading | Accumulator readout — total accumulated sample count ("Samples:"). (The former `reading_accum_estimate` "Est. IAF/Max" readout was removed — the threshold is read off the BUCKETS **%** column.) |
 | `txt_accum_status` | TextBlock | Accumulator status line (current run/accumulation state) |
-| `listBox_accum_table` | ListBox | "BUCKETS" body — per-bucket table: fixed columns **PHYS / UNDER / OVER / %**, plus out-of-range "< min" / "≥ max" rows. The headers are target-agnostic (the per-target threshold meaning lives in `txt_accum_desc` above the table). Rows with ≥ 50 samples are tinted by the % value (≤20% → very light blue, ≥80% → very light purple); otherwise zebra striping. The active cell is highlighted orange. **Right-clicking a row** erases its data (`accum_row_PointerPressed` → `ClearBucket` / `ClearBelow` / `ClearAbove`) |
+| `listBox_accum_table` | ListBox | "BUCKETS" body — per-bucket table: fixed columns **PHYS / UNDER / OVER / %**, plus out-of-range "< min" / "≥ max" rows. The headers are target-agnostic (the per-target threshold meaning lives in `txt_accum_desc` above the table). Rows with ≥ 50 samples are tinted by the % value (≤20% → very light blue, ≥80% → very light amber); otherwise zebra striping. The active cell is highlighted orange. **Right-clicking a row** erases its data (`accum_row_PointerPressed` → `ClearBucket` / `ClearBelow` / `ClearAbove`). The BUCKETS section is docked left at a fixed 430 px |
+| `slider_accum_min_count` / `txt_accum_min_count` | Slider + TextBlock | ANALYSIS group — **Min count** (0–20, step 1, default 10): chart-only filter. `UpdateRangeOverview` passes it as `RangeOverviewData.MinCount`; the chart draws `ShownUnder` / `ShownOver` (a count below it reads as 0, per category, also for below / above). The BUCKETS table and its tints stay exact. Shared by iaf / max, saved as `UserSettings.AccumulatorMinCount`, reported as remote `state.minCount` |
+| `seg_range_overview` | ListBox (`segmented`) | Tab strip above the range overview: **Zoom strip** / **Curve** / **Minimap**. Sets `chart_range_overview.Variant`; the choice is saved as `UserSettings.RangeOverviewTab` (`"zoom"` / `"curve"` / `"minimap"`) and restored by `InitRangeOverviewTabs`. The Stream Deck **Overview Chart** key cycles it (`overview.cycle` → `ICaptureSurface.CycleRangeOverview`, which selects the next item here); a change raises the remote `state.overview` |
+| `chart_range_overview` | `RangeOverviewChart` | Live range overview right of the BUCKETS table (iaf / max). A custom `Control` drawn in `Render` (like `RangeSlider`) on its own card background (theme brushes `RangeChartBackgroundBrush` / `RangeChartTrackBrush` / `RangeUnderBrush` / `RangeOverBrush` / `RangeMidBrush` in `App.axaml`). Fed a `RangeOverviewData` snapshot by `UpdateRangeOverview` from `UpdateAccumulatorData` (each throttled refresh, Clear, range / bucket / target change). Full scale = `AccumSliderScale` + `RangeMath.EnsureContains` (as the Range slider). Maths (scale mapping, % over, 50% crossing, ticks, diverging colour) in `Model/RangeOverview.cs` (`RangeOverviewMath`). Hover shows a cell's counts as a tooltip. Design reference: `docs/design/range-overview-mockup.html` |
 
 ---
 

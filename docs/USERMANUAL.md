@@ -240,17 +240,29 @@ transition for a pen that never reaches 100%.)
 |---|---|---|
 | **Measure** | IAF | Target: **IAF** or **Max pressure**. Each target keeps its own range, buckets, and accumulated data — switching just shows the other. |
 | **Range (gf)** min / max | IAF 0 / 10, Max 0 / 500 | The `[min, max)` force window split into buckets. Edit by typing, the arrows, or the **mouse-wheel** (hold **Shift** for ×5). The arrow/wheel step scales with the target (1 gf for IAF, 50 gf for Max). |
-| **Bucket size** | IAF 0.5 gf, Max 25 gf | Bucket width, from the target's set (IAF **1 / 0.5 / 0.25 / 0.2 / 0.1**; Max **50 / 25 / 10 / 5**). Finer buckets need more samples to fill. |
+| **Bucket size** | IAF 0.5 gf, Max 25 gf | Bucket width, from the target's set (IAF **1 / 0.5 / 0.25 / 0.2 / 0.1**; Max **200 / 100 / 50 / 25 / 10 / 5**). Finer buckets need more samples to fill. |
 | **Start / Stop** | — | Begin / pause accumulation (also starts the scale if idle). |
 | **Clear** | — | Reset the active target's bucket counts and fit. |
 
 Samples outside the range are not discarded — they are counted in dedicated
 **below** (`< min`) and **above** (`≥ max`) buckets.
 
-All of a target's bucket widths accumulate at once, so changing the **Bucket
-size** does not clear anything — it just re-displays the same samples at the new
-width. Only changing the **range (min/max)** resets that target's accumulated
-data. Save / Load stores both targets and all their width layouts.
+**Changing the bucket size or the range never clears the data.** Each target
+counts its samples in fine bins across the whole force scale (0.05 gf for IAF,
+5 gf for Max), and the table and charts add those bins up for whatever range and
+bucket size you choose. Moving the range re-sorts the samples you already have:
+samples that were outside the old range show up in their buckets once the new
+range covers them. Only **Clear** (or right-click erasing) removes data. Range
+edges snap to that grid (they always do when set with Center / Width).
+
+Save / Load stores both targets with their fine bins (file version 3). Older
+files (version 1 / 2, which kept counts per bucket size for one range) still
+load: the app uses the finest bucket size in the file and puts each bucket's
+counts at that bucket's centre. They then show exactly as saved at that size or
+a coarser one; at a finer size each saved bucket appears in its middle
+sub-bucket (the file has no finer detail). Their below / above totals stay
+outside whatever range you set later, because the file doesn't say at what force
+those samples were.
 
 ### Scale-lag compensation
 
@@ -310,8 +322,52 @@ Out-of-range samples appear in dedicated **`< min`** and **`≥ max`** rows.
 
 Rows with **≥ 50** total samples are tinted by their **%** — **≤ 20%** (mostly
 under) shows a very light blue, **≥ 80%** (mostly at-or-over) a very light
-purple; other rows use plain zebra striping. The cell that just changed is
-highlighted orange.
+amber; other rows use plain zebra striping. The cell that just changed is
+highlighted orange. (Blue and amber, rather than blue and purple, stay distinct
+for red-green colour-blind readers.)
+
+### Range overview (right of the table)
+
+To the right of the BUCKETS table is a live **range overview**: where your
+focus range sits on the full force scale (0–30 gf for IAF, 0–1000 gf for Max,
+wider if the range goes past it), and how **% at-or-over** runs through it.
+Pick one of three drawings with the tabs above it; the app remembers your
+choice.
+
+- **Zoom strip** — a thin full-scale track with the range outlined and painted
+  bucket by bucket, opening (funnel) into a strip with one cell per bucket,
+  coloured by % at-or-over and labelled when wide enough. A bar underneath
+  shows how many samples fell below, within and above the range.
+- **Curve** — % at-or-over per bucket plotted on the full-scale axis, dot size
+  by sample count; the range is a shaded band.
+- **Minimap** — a small full-scale bar with the range on it, over a stacked
+  histogram of under (blue) and at-or-over (amber) counts per bucket.
+
+Colours run **blue** (mostly under) → **grey** (50%) → **amber** (mostly
+at-or-over). Outside the range the app keeps only one total for each side, so
+the below / above zones are drawn as single **hatched** blocks. The
+**50% crossing** — where % at-or-over first rises through 50%, interpolated
+between the two bucket centres (buckets with fewer than 15 samples are
+skipped) — is marked and printed in gf. The current scale reading shows as a
+needle whose dot is blue (pen under the threshold) or amber (at or over). The
+cell the last sample landed in is outlined. Hover a cell, dot or bar for its
+under / over counts.
+
+**Min count** (ribbon ANALYSIS group, 0–20, default 10, shared by IAF and Max)
+hides spurious readings in the chart. In each bucket, and in the below / above
+totals, an **Under** or **Over** count smaller than this is treated as 0, each
+on its own. So a bucket with 300 under and 3 stray over shows as 0% over, and a
+bucket where both counts are under the limit is drawn empty (no colour, dot,
+bar or % label). The 50% crossing is found from these filtered counts. The
+**BUCKETS table always shows every count** and its exact %, and the row tints
+use the exact counts too. Hovering a cell shows its exact counts, with a note
+when some are hidden. The Zoom strip's below / within / above bar counts every
+sample (it is about where samples fell, not their classification). Set it to 0
+to show everything; the legend says "Hiding counts < N" while it is on.
+
+With the Stream Deck plugin, an **Overview Chart** key cycles the tabs
+(Zoom strip → Curve → Minimap) on whichever of IAF or Max is showing, and shows
+the current one (see [streamdeck-plugin/README.md](../streamdeck-plugin/README.md)).
 
 ### Removing noisy buckets
 
@@ -321,19 +377,18 @@ To clean up a stray reading, **delete a bucket's data**:
 - **Right-click a row** in the BUCKETS table to erase it (including the
   `< min` / `≥ max` out-of-range rows).
 
-Clearing applies to the **currently displayed bucket width** only. Because every
-width accumulates independently from the same samples, the other widths keep
-their counts — switch to a different bucket size and you'll see the un-cleared
-data there. (Per-sample force isn't retained, so a deletion can't be propagated
-across widths precisely; clear at each width you care about.) There's no undo, so
-deleted counts are gone — but you can always **Start** again to re-accumulate.
+Erasing removes those samples at **every bucket size** (it clears the fine bins
+under that bucket). Erasing the `< min` / `≥ max` row removes every sample below
+/ above the current range, including ones a wider range would have shown.
+There's no undo, so deleted counts are gone — but you can always **Start** again
+to re-accumulate.
 
 ### Live threshold tint (ribbon)
 
 While Accumulator mode is active, the ribbon's **PEN PRESSURE** and **SCALE
 PRESSURE** value readouts are tinted by the current under/at-or-over
 classification — **very light blue** when the pen reading is **under** the active
-target's threshold, **very light purple** when **at or over** it (the same colours
+target's threshold, **very light amber** when **at or over** it (the same colours
 as the BUCKETS rows). It tracks live as you press, so you can watch the readouts
 flip the instant the pen crosses the threshold. The tint clears when you leave
 Accumulator mode or lift the pen.

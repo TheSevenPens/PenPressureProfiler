@@ -218,6 +218,7 @@ public partial class MainWindow : Window
 
         InitializeComponent();
         InitThemePicker();
+        InitRangeOverviewTabs();
         InitHotkeyList();
         UpdateCaptureIndicators();
         // The pivot's first SelectionChanged fires inside InitializeComponent,
@@ -1011,11 +1012,13 @@ public partial class MainWindow : Window
         if (reading_phys_pressure is null) return;   // pre-XAML-load guard
 
         IBrush? tint = null;
+        _accumPenOver = false;
         if (penPresent && _accumulatorView)
         {
             // Keep the Max-pressure threshold current (IAF's is fixed at 1).
             _accumulatorController.MaxRawPressure = _penManager.MaxPressure;
-            tint = _accumulatorController.IsAtOrOver(rawPressure) ? AccumRowHighOn : AccumRowLowOn;
+            _accumPenOver = _accumulatorController.IsAtOrOver(rawPressure);
+            tint = _accumPenOver ? AccumRowHighOn : AccumRowLowOn;
         }
 
         reading_pressure_raw.ValueBackground    = tint;
@@ -1090,7 +1093,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Hit-tests a click against the Accumulator bucket markers; if one is within
-    /// the hit radius, clears that bucket's data (in the displayed width) and
+    /// the hit radius, clears that bucket's data (its fine bins, so at every width) and
     /// refreshes. Returns true when a node was deleted. Lets the user clean up a
     /// noisy bucket by right-clicking it.
     /// </summary>
@@ -1895,10 +1898,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Applies the range / bucket-size picker values to the controller. A
-    /// bucket-size-only change preserves the data (all widths accumulate at once);
-    /// a range change rebuilds and clears. No-op until the controls exist.</summary>
+    /// Neither a bucket-size nor a range change loses data: both are views of the
+    /// fine bins. No-op until the controls exist.</summary>
     // Set while loading a snapshot so syncing the range/bucket pickers doesn't
-    // reconfigure (and clear) the counts we're about to load.
+    // reconfigure the controller over the range we're about to load.
     private bool _suppressAccumConfig;
 
     // ── Accumulator range as center + width ─────────────────────────────────
@@ -1962,12 +1965,9 @@ public partial class MainWindow : Window
         double width = ParseBucketLabel(seg_accum_bucket.SelectedItem as string,
                                         fallback: _accumulatorController.BucketWidth);
 
-        // Width-only change (same range) just switches which layout is shown —
-        // data preserved. A range change rebuilds/clears all layouts.
-        bool rangeSame = Math.Abs(min - _accumulatorController.MinGf) < 1e-9
-                      && Math.Abs(max - _accumulatorController.MaxGf) < 1e-9;
-        if (rangeSame) _accumulatorController.SetWidth(width);
-        else           _accumulatorController.Configure(min, max, width);
+        // The counts live in fixed fine bins across the whole scale, so a new
+        // range or bucket width is just a different view: no data is lost.
+        _accumulatorController.Configure(min, max, width);
         UpdateAccumRangeDisplay();
         RaiseRemoteStateChanged();   // remote keys show range / bucket
 
@@ -2165,44 +2165,121 @@ public partial class MainWindow : Window
         reading_accum_samples.Value = _accumulatorController.TotalSamples.ToString("N0");
 
         UpdateAccumulatorTable();
+        UpdateRangeOverview();
+    }
+
+    // ── Range overview chart (right of the BUCKETS table) ────────────────────
+
+    private static readonly RangeOverviewVariant[] RangeOverviewTabs =
+        [RangeOverviewVariant.ZoomStrip, RangeOverviewVariant.Curve, RangeOverviewVariant.Minimap];
+    private bool _suppressRangeOverviewSave;
+
+    /// <summary>Fills the range overview tab strip and selects the saved tab.</summary>
+    private void InitRangeOverviewTabs()
+    {
+        var saved = RangeOverviewVariantNames.Parse(_userSettings.RangeOverviewTab);
+        _suppressRangeOverviewSave = true;
+        seg_range_overview.ItemsSource  = RangeOverviewTabs.Select(v => v.ToLabel()).ToList();
+        seg_range_overview.SelectedItem = saved.ToLabel();
+        _suppressRangeOverviewSave = false;
+        chart_range_overview.Variant = saved;
+
+        _accumMinCount = RangeOverviewMath.ClampMinCount(_userSettings.AccumulatorMinCount);
+        _suppressRangeOverviewSave = true;
+        slider_accum_min_count.Value = _accumMinCount;
+        _suppressRangeOverviewSave = false;
+        txt_accum_min_count.Text = _accumMinCount.ToString();
+    }
+
+    // "Min count" chart filter (ribbon ANALYSIS group): shared by iaf and max,
+    // applied to the range overview only; the BUCKETS table stays exact.
+    private int _accumMinCount = RangeOverviewMath.MinCountDefault;
+
+    private void slider_accum_min_count_Changed(object? sender, RangeBaseValueChangedEventArgs e)
+    {
+        int v = RangeOverviewMath.ClampMinCount((int)Math.Round(e.NewValue));
+        if (txt_accum_min_count is not null) txt_accum_min_count.Text = v.ToString();
+        if (v == _accumMinCount) return;
+        _accumMinCount = v;
+        UpdateRangeOverview();
+        RaiseRemoteStateChanged();
+        if (_suppressRangeOverviewSave || _userSettings.AccumulatorMinCount == v) return;
+        _userSettings.AccumulatorMinCount = v;
+        _userSettings.Save();
+    }
+
+    private void seg_range_overview_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (seg_range_overview.SelectedItem is not string label) return;
+        var v = RangeOverviewTabs.FirstOrDefault(t => t.ToLabel() == label);
+        if (chart_range_overview.Variant != v)
+        {
+            chart_range_overview.Variant = v;
+            RaiseRemoteStateChanged();   // the Stream Deck overview key shows the tab
+        }
+        if (_suppressRangeOverviewSave || _userSettings.RangeOverviewTab == v.ToName()) return;
+        _userSettings.RangeOverviewTab = v.ToName();
+        _userSettings.Save();
+    }
+
+    // Whether the pen is at-or-over the active threshold right now (colours the
+    // needle's dot). Set from the pen tick in ApplyAccumulatorPressureTint.
+    private bool _accumPenOver;
+
+    /// <summary>Hands the range overview chart a fresh snapshot of the active page.</summary>
+    private void UpdateRangeOverview()
+    {
+        if (chart_range_overview is null || !_accumulatorView) return;
+        var c = _accumulatorController;
+        var target = c.Target;
+        var (min, max, step) = AccumSliderScale(target);
+        (min, max) = RangeMath.EnsureContains(min, max, c.MinGf, c.MaxGf, step);
+        int n = c.BucketCount;
+        int? last = c.LastChanged switch
+        {
+            AccumulatorController.ChangedKind.Below  => -1,
+            AccumulatorController.ChangedKind.Above  => n,
+            AccumulatorController.ChangedKind.Bucket => c.LastBucket,
+            _                                        => null,
+        };
+        chart_range_overview.Data = new RangeOverviewData(
+            Title: target == AccumTarget.MaxPressure ? "MAX" : "IAF",
+            ScaleMin: min, ScaleMax: max,
+            MinGf: c.MinGf, MaxGf: c.MaxGf, CenterGf: _accumRange[target].Center, BucketWidth: c.BucketWidth,
+            Under: c.UnderCounts.ToArray(), Over: c.AtOrOverCounts.ToArray(),
+            BelowUnder: c.BelowUnder, BelowOver: c.BelowAtOrOver,
+            AboveUnder: c.AboveUnder, AboveOver: c.AboveAtOrOver,
+            LastIndex: last,
+            CurrentGf: _scaleManager.IsReading ? _physicalPressure : null,
+            CurrentOver: _accumPenOver,
+            Decimals: target == AccumTarget.MaxPressure ? 0 : 2,
+            MinCount: _accumMinCount);
     }
 
     private static readonly IBrush AccumRowEven     = Brushes.White;
     private static readonly IBrush AccumRowOdd      = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xF0, 0xF0, 0xF0));
     private static readonly IBrush AccumCellChanged = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xFF, 0xE0, 0xB2));
     // Settled-row tints (once a row has enough samples): very light blue when the
-    // pen is mostly off, very light purple when mostly on.
+    // pen is mostly under the threshold, very light amber when mostly at-or-over.
+    // Blue / amber (not blue / purple) so red-green colour-blind users can tell them apart.
     private static readonly IBrush AccumRowLowOn    = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xDB, 0xEA, 0xFE));   // ≤20% on
-    private static readonly IBrush AccumRowHighOn   = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xED, 0xE9, 0xFE));   // ≥80% on
+    private static readonly IBrush AccumRowHighOn   = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xFE, 0xF3, 0xC7));   // ≥80% on
     private const long   AccumRowSettledMin = 50;   // min total samples before tinting
     private const double AccumRowLowOnPct   = 20.0;
     private const double AccumRowHighOnPct  = 80.0;
 
-    // Stable row set for the table; built once per span (bucket count), then the
-    // counts / change-tint are updated in place so rows never shift.
+    // Stable row set for the table: rebuilt only when the labels change (range or
+    // bucket width), then the counts / change-tint are updated in place so rows
+    // never shift.
     private List<AccumulatorRow>? _accumRows;
 
-    /// <summary>Builds the fixed row set for the configured span — an out-of-range
-    /// "&lt; min" row, one row per bucket, and an out-of-range "&gt;= max" row — all
-    /// initialised to zero, so rows never shift and missing ranges show as 0/0.</summary>
-    private void BuildAccumulatorRows(int n)
+    /// <summary>Builds the fixed row set — an out-of-range "&lt; min" row, one row
+    /// per bucket, and an out-of-range "&gt;= max" row — all initialised to zero,
+    /// so rows never shift and missing ranges show as 0/0.</summary>
+    private void BuildAccumulatorRows(string[] labels)
     {
-        var rows = new List<AccumulatorRow>(n + 2);
-
-        // Below-range row (top). Zebra is assigned by absolute row position.
-        rows.Add(new AccumulatorRow($"< {_accumulatorController.MinGf:F2}", AccumRowEven));
-        for (int i = 0; i < n; i++)
-        {
-            double lo = _accumulatorController.BucketLowerGf(i);
-            double hi = _accumulatorController.BucketUpperGf(i);
-            int    r  = i + 1;   // +1 for the below row at index 0
-            IBrush rowBg = (r % 2 == 0) ? AccumRowEven : AccumRowOdd;
-            rows.Add(new AccumulatorRow($"{lo:F2} < {hi:F2}", rowBg));
-        }
-        // Above-range row (bottom).
-        IBrush aboveBg = ((n + 1) % 2 == 0) ? AccumRowEven : AccumRowOdd;
-        rows.Add(new AccumulatorRow($"≥ {_accumulatorController.MaxGf:F2}", aboveBg));
-
+        // Zebra by absolute row position (row 0 is the below-range row).
+        var rows = labels.Select((l, r) => new AccumulatorRow(l, r % 2 == 0 ? AccumRowEven : AccumRowOdd)).ToList();
         _accumRows = rows;
         listBox_accum_table.ItemsSource = rows;
     }
@@ -2210,7 +2287,10 @@ public partial class MainWindow : Window
     private void UpdateAccumulatorTable()
     {
         int n = _accumulatorController.BucketCount;
-        if (_accumRows is null || _accumRows.Count != n + 2) BuildAccumulatorRows(n);
+        // Compare labels, not just the row count: moving the range (e.g. Center)
+        // keeps the count but must relabel the rows (it used to leave stale labels).
+        var labels = AccumulatorRow.Labels(_accumulatorController);
+        if (AccumulatorRow.NeedsRebuild(_accumRows, labels)) BuildAccumulatorRows(labels);
 
         var  under    = _accumulatorController.UnderCounts;
         var  atOrOver = _accumulatorController.AtOrOverCounts;
@@ -2339,28 +2419,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private AccumulatorTargetSnapshot BuildTargetSnapshot(AccumTarget t)
-    {
-        var (min, max, width) = _accumulatorController.GetConfig(t);
-        return new AccumulatorTargetSnapshot
-        {
-            Target        = t.ToString(),
-            MinGf         = min,
-            MaxGf         = max,
-            SelectedWidth = width,
-            Layouts       = _accumulatorController.ExportLayouts(t).Select(l => new AccumulatorLayoutSnapshot
-            {
-                Width         = l.Width,
-                Under         = l.Under.ToList(),
-                AtOrOver      = l.AtOrOver.ToList(),
-                BelowUnder    = l.BelowUnder,
-                BelowAtOrOver = l.BelowAtOrOver,
-                AboveUnder    = l.AboveUnder,
-                AboveAtOrOver = l.AboveAtOrOver,
-            }).ToList(),
-        };
-    }
-
     private async void btn_accum_save_Click(object? sender, RoutedEventArgs e)
     {
         var tl = TopLevel.GetTopLevel(this);
@@ -2377,17 +2435,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var snapshot = new AccumulatorSnapshotFile
-            {
-                Metadata     = _metadata,
-                Version      = 2,
-                ActiveTarget = _accumulatorController.Target.ToString(),
-                Targets      =
-                [
-                    BuildTargetSnapshot(AccumTarget.Iaf),
-                    BuildTargetSnapshot(AccumTarget.MaxPressure),
-                ],
-            };
+            var snapshot = AccumulatorSnapshotIo.Build(_accumulatorController, _metadata);
             await using var stream = await file.OpenWriteAsync();
             await JsonSerializer.SerializeAsync(stream, snapshot, JsonWriteOptions);
         }
@@ -2416,27 +2464,9 @@ public partial class MainWindow : Window
             _penLagQueue.Clear();
             if (snap.Metadata is { } m) SetMetadata(m);
 
-            if (snap.Targets is { Count: > 0 })
-            {
-                // v2: one entry per target.
-                foreach (var ts in snap.Targets)
-                {
-                    if (ParseAccumTarget(ts.Target) is not { } t) continue;
-                    _accumulatorController.ImportLayouts(t, ts.MinGf, ts.MaxGf, ts.SelectedWidth,
-                                                        ToLayoutCounts(ts.Layouts));
-                    AdoptLoadedAccumRange(t);
-                }
-                if (ParseAccumTarget(snap.ActiveTarget) is { } active)
-                    _accumulatorController.SetTarget(active);
-            }
-            else
-            {
-                // Legacy v1: single IAF target stored at the top level.
-                _accumulatorController.SetTarget(AccumTarget.Iaf);
-                _accumulatorController.ImportLayouts(AccumTarget.Iaf, snap.MinGf, snap.MaxGf,
-                    snap.SelectedWidth, ToLayoutCounts(snap.Layouts ?? []));
-                AdoptLoadedAccumRange(AccumTarget.Iaf);
-            }
+            // v3 bins, or v2 / v1 per-width counts mapped onto the bins.
+            foreach (var t in AccumulatorSnapshotIo.Apply(snap, _accumulatorController))
+                AdoptLoadedAccumRange(t);
 
             // Show the loaded file's active measure in the navigation (iaf / max).
             SelectPivotForAccumTarget(_accumulatorController.Target);
@@ -2454,21 +2484,6 @@ public partial class MainWindow : Window
             UpdateAccumulatorData();
         }
         catch (Exception ex) { Debug.WriteLine($"[PPP2] Accumulator load failed: {ex.Message}"); }
-    }
-
-    private static List<AccumulatorController.LayoutCounts> ToLayoutCounts(
-        IEnumerable<AccumulatorLayoutSnapshot> layouts) =>
-        layouts.Select(l => new AccumulatorController.LayoutCounts(
-            l.Width, [.. l.Under], [.. l.AtOrOver],
-            l.BelowUnder, l.BelowAtOrOver, l.AboveUnder, l.AboveAtOrOver)).ToList();
-
-    /// <summary>Parses a saved target string, accepting the legacy "Saturation"
-    /// name (renamed to MaxPressure). Null if unrecognised.</summary>
-    private static AccumTarget? ParseAccumTarget(string? s)
-    {
-        if (string.Equals(s, "Saturation", StringComparison.OrdinalIgnoreCase))
-            return AccumTarget.MaxPressure;
-        return Enum.TryParse<AccumTarget>(s, out var t) ? t : null;
     }
 
     // ── Monitor chart + controls ─────────────────────────────────────────────

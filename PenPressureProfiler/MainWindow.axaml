@@ -364,7 +364,7 @@
                             <!-- Range as center + width (min = center − width/2,
                                  max = center + width/2, cut off at 0 gf). Spinners:
                                  type, click the arrows or scroll. Changing either
-                                 clears the accumulators. -->
+                                 keeps the data (it is a view of fixed fine bins). -->
                             <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto"
                                   ColumnSpacing="10" RowSpacing="4" VerticalAlignment="Center">
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Center"
@@ -372,13 +372,13 @@
                                 <NumericUpDown Grid.Row="0" Grid.Column="1" x:Name="num_accum_center"
                                                Width="120" FormatString="0.##"
                                                ValueChanged="num_accum_center_Changed"
-                                               ToolTip.Tip="Middle of the range, in gf: put it where you expect the IAF (or max pressure). Scroll or use the arrows to step. Changing it clears the accumulators."/>
+                                               ToolTip.Tip="Middle of the range, in gf: put it where you expect the IAF (or max pressure). Scroll or use the arrows to step. Changing it keeps the data: samples already counted re-sort into the new range."/>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Width"
                                            Classes="reading-caption" VerticalAlignment="Center"/>
                                 <NumericUpDown Grid.Row="1" Grid.Column="1" x:Name="num_accum_width"
                                                Width="120" FormatString="0.##"
                                                ValueChanged="num_accum_width_Changed"
-                                               ToolTip.Tip="Total width of the range, in gf: half below the center, half above (cut off at 0 gf). Changing it clears the accumulators."/>
+                                               ToolTip.Tip="Total width of the range, in gf: half below the center, half above (cut off at 0 gf). Changing it keeps the data: samples already counted re-sort into the new range."/>
                             </Grid>
                             <!-- Range: shown on a two-handle slider (display only;
                                  set it with Center / Width). Bucket: a segmented picker. -->
@@ -407,6 +407,19 @@
                                     <TextBlock Text="gf" VerticalAlignment="Center" Opacity="0.6"/>
                                 </StackPanel>
                             </Grid>
+                            <!-- Chart filter: hide spurious counts in the range overview
+                                 (the table keeps every count). One setting for iaf and max. -->
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                        ToolTip.Tip="Charts only: in each bucket (and in the below / above totals), an Under or Over count smaller than this is treated as 0, so a few spurious readings don't colour a bucket. A bucket with both counts below it is drawn empty. The BUCKETS table always shows every count. 0 = show everything.">
+                                <TextBlock Text="Min count" Classes="reading-caption" VerticalAlignment="Center"/>
+                                <Slider x:Name="slider_accum_min_count" Width="120"
+                                        Minimum="0" Maximum="20" Value="10" SmallChange="1" LargeChange="5"
+                                        TickFrequency="1" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center"
+                                        ValueChanged="slider_accum_min_count_Changed"/>
+                                <TextBlock x:Name="txt_accum_min_count" Text="10" MinWidth="18"
+                                           VerticalAlignment="Center" Classes="reading-value"/>
+                            </StackPanel>
                           </StackPanel>
                         </controls:RibbonGroup>
 
@@ -532,7 +545,7 @@
                                 <!-- Per-bucket accumulator table. Its status (samples,
                                      running/stopped) and Copy/Save/Load live in the
                                      ribbon's RESULTS group. -->
-                                <controls:CaptureListSection Header="BUCKETS">
+                                <controls:CaptureListSection Header="BUCKETS" DockPanel.Dock="Left" Width="430">
                                     <controls:CaptureListSection.Meta>
                                         <!-- Fixed, compact columns (shared with the row template below) so the
                                              numbers sit close to their force label. -->
@@ -593,6 +606,35 @@
                                         </ListBox>
                                     </controls:CaptureListSection.Body>
                                 </controls:CaptureListSection>
+
+                                <!-- Range overview: where the range sits on the full
+                                     scale and how % at-or-over runs through it, in three
+                                     drawings picked by the tab strip (remembered in
+                                     UserSettings.RangeOverviewTab). Fills the space right
+                                     of the table; refreshed with it (UpdateAccumulatorData). -->
+                                <!-- Stretch, not Left: the chart has no natural width, so a
+                                     Left-aligned panel shrank to the tab strip's width. -->
+                                <DockPanel Margin="24,0,0,0" HorizontalAlignment="Stretch">
+                                    <ListBox x:Name="seg_range_overview" DockPanel.Dock="Top"
+                                             Classes="segmented" HorizontalAlignment="Left"
+                                             SelectionMode="AlwaysSelected" Margin="0,0,0,8"
+                                             SelectionChanged="seg_range_overview_Changed"
+                                             ToolTip.Tip="How to draw the range overview. The choice is remembered.">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <TextBlock Text="{Binding}" FontSize="14"/>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <!-- Fills the pane; scrolls only below its MinHeight. -->
+                                        <controls:RangeOverviewChart x:Name="chart_range_overview"
+                                                                     MinHeight="400"
+                                                                     HorizontalAlignment="Stretch"
+                                                                     VerticalAlignment="Stretch"/>
+                                    </ScrollViewer>
+                                </DockPanel>
 
                         </DockPanel>
 

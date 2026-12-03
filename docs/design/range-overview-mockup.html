@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Range overview mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a design review sheet for a working instrument app; calm, exact, no props.
+   IDEA: the app's own iaf / max page, live, with the empty right pane filled in.
+   PICTURE: the mocked app frame (table left, proposed chart right) is the picture.
+   COLOUR and TYPE: the app's neutrals; under = blue, at-or-over = amber; Segoe/Inter.
+   LAYOUT: controls row, the frame, then short notes per variant. */
+:root{color-scheme:light dark;--bg:light-dark(#fafafa,#141414);--ink:light-dark(#1a1a1a,#ececec);--ink2:light-dark(#555,#a8a8a8);--line:light-dark(#ddd,#333);--chip:light-dark(#fff,#222)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1320px;margin:0 auto}
+h1{font-size:clamp(26px,3.4vw,36px);line-height:1.1;margin:0 0 8px;text-wrap:balance;font-weight:650}
+.lede{color:var(--ink2);max-width:72ch;margin:0 0 18px}
+.ctl{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center;margin:0 0 14px}
+.grp{display:flex;align-items:center;gap:8px}.grp>span{font-size:13px;color:var(--ink2);white-space:nowrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--chip)}
+.seg button,.step button,.btn{font:inherit;font-size:14px;border:0;background:transparent;color:var(--ink);padding:8px 13px;min-height:40px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--chip)}
+.step output{min-width:58px;text-align:center;font-variant-numeric:tabular-nums;font-size:14px}
+.btn{border:1px solid var(--line);border-radius:8px;background:var(--chip)}
+button:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
+/* the mocked app frame */
+.app{--fbg:#fff;--frib:#f5f5f5;--fdiv:#ddd;--fink:#1a1a1a;--fink2:#555;--fink3:#888;--zeb:#f0f0f0;--mid:#e5e7eb;--trk:#f3f4f6;--un:#2563EB;--ov:#D97706;--flash:#FFE0B2;--unT:#DBEAFE;--ovT:#FEF3C7;
+  background:var(--fbg);color:var(--fink);border:1px solid var(--fdiv);border-radius:10px;overflow:hidden;box-shadow:0 10px 30px -18px #0006}
+.app.dark{--fbg:#1f1f1f;--frib:#2a2a2a;--fdiv:#3f3f3f;--fink:#f0f0f0;--fink2:#b0b0b0;--fink3:#909090;--zeb:#262626;--mid:#3a3a3a;--trk:#2a2a2a;--un:#3B82F6;--ov:#D97706;--flash:#7c4a12;--unT:#1e2a44;--ovT:#3d2c10}
+.rib{background:var(--frib);border-bottom:1px solid var(--fdiv);padding:8px 14px;display:flex;gap:22px;flex-wrap:wrap;font-size:13px;color:var(--fink2)}
+.rib b{color:var(--fink);font-weight:600;font-variant-numeric:tabular-nums}
+.body{display:grid;grid-template-columns:410px minmax(0,1fr);min-height:470px}
+.tbl{border-right:1px solid var(--fdiv);padding:10px 12px;max-height:520px;overflow:auto}
+.tbl h3,.pane h3{font-size:12px;letter-spacing:.02em;margin:0 0 6px;color:var(--fink2);font-weight:600}
+table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{font-weight:600;text-align:right;padding:2px 8px}th:first-child{text-align:left}
+td{padding:2px 8px;text-align:right;white-space:nowrap}td:first-child{text-align:left;width:150px}td:nth-child(2),td:nth-child(3){width:90px}td:nth-child(4){width:80px}
+.pane{padding:10px 16px 14px;display:flex;flex-direction:column;gap:8px}
+.ph{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline}
+.now{font-size:13px;color:var(--fink2);font-variant-numeric:tabular-nums}.now b{color:var(--fink)}
+.fig{position:relative;height:300px}.fig.vA{height:250px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.leg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--fink2);align-items:center}
+.sw{display:inline-block;width:14px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:6px}
+.grad{width:70px;background:linear-gradient(90deg,var(--un),var(--mid),var(--ov))}
+.hat{background:repeating-linear-gradient(135deg,var(--fink3) 0 1.5px,transparent 1.5px 5px);border:1px solid var(--fink3)}
+.share{display:flex;height:10px;border-radius:3px;overflow:hidden;gap:2px}
+.share i{display:block}
+.shl{display:flex;justify-content:space-between;font-size:12.5px;color:var(--fink2);font-variant-numeric:tabular-nums;gap:10px;flex-wrap:wrap}
+#tip{position:fixed;pointer-events:none;background:#111;color:#fff;font-size:12.5px;line-height:1.45;padding:7px 10px;border-radius:6px;opacity:0;transition:opacity .1s;z-index:9;white-space:nowrap;font-variant-numeric:tabular-nums}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px;margin-top:26px}
+.notes h2{font-size:17px;margin:0 0 4px}.notes p{margin:0 0 8px;color:var(--ink2);font-size:15px}
+.notes .on h2::after{content:" (showing)";font-weight:400;color:var(--ink2);font-size:14px}
+.small{font-size:13px;color:var(--ink2);margin-top:10px}
+@media(max-width:900px){.body{grid-template-columns:1fr}.tbl{border-right:0;border-bottom:1px solid var(--fdiv);max-height:260px}}
+@media (prefers-reduced-motion:reduce){#tip{transition:none}}
+</style>
+</head>
+<body>
+<div class="band">
+<h1>Range overview: see the focus range on the full scale, and which side the pen is on</h1>
+<p class="lede">A mockup of the chart for the empty space right of the BUCKETS table on the iaf and max pages. It runs live on simulated samples. Pick a variant, change Center and Width, and switch the frame between light and dark.</p>
+
+<div class="ctl">
+  <div class="grp"><span>Variant</span><div class="seg" id="vSeg">
+    <button data-v="A" aria-pressed="true">A · Zoom strip</button><button data-v="B" aria-pressed="false">B · Curve on full scale</button><button data-v="C" aria-pressed="false">C · Minimap + histogram</button></div></div>
+  <div class="grp"><span>Measure</span><div class="seg" id="mSeg"><button data-m="iaf" aria-pressed="false">iaf</button><button data-m="max" aria-pressed="true">max</button></div></div>
+  <div class="grp"><span>Center</span><div class="step"><button id="cDn" aria-label="Center down">−</button><output id="cOut"></output><button id="cUp" aria-label="Center up">+</button></div></div>
+  <div class="grp"><span>Width</span><div class="step"><button id="wDn" aria-label="Width down">−</button><output id="wOut"></output><button id="wUp" aria-label="Width up">+</button></div></div>
+  <div class="grp"><span>Bucket</span><div class="seg" id="bSeg"></div></div>
+  <div class="grp"><span>Frame</span><div class="seg" id="tSeg"><button data-t="light" aria-pressed="true">Light</button><button data-t="dark" aria-pressed="false">Dark</button></div></div>
+  <div class="grp"><button class="btn" id="live">Pause</button><button class="btn" id="clr">Clear</button></div>
+</div>
+
+<div class="app" id="app">
+  <div class="rib"><span>ANALYSIS</span><span>Center <b id="rC"></b></span><span>Width <b id="rW"></b></span><span>Range <b id="rR"></b></span><span>Samples <b id="rN"></b></span></div>
+  <div class="body">
+    <div class="tbl"><h3>BUCKETS</h3><table><thead><tr><th>PHYS</th><th>UNDER</th><th>OVER</th><th>%</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="pane">
+      <div class="ph"><h3 id="pTitle">RANGE OVERVIEW</h3><div class="now" id="now"></div></div>
+      <div class="fig"><svg id="svg" role="img" aria-label="Range overview chart"></svg></div>
+      <div id="extra"></div>
+      <div class="leg" id="leg"></div>
+    </div>
+  </div>
+</div>
+<p class="small">Simulated data: a pen whose max pressure sits near 410 gf and IAF near 3.2 gf. In the app, changing Center or Width clears the counts; here it refills with sample data so the shape stays visible. Use Clear to see it fill from empty.</p>
+
+<div class="notes" id="notes">
+  <div data-n="A"><h2>A · Zoom strip</h2><p>Top: the full scale as a thin track. The focus range is outlined, with start, center and end marked, and painted with the bucket heat colours at true scale. Outside it, the below and above zones are tinted by their own % over and hatched, because the app only keeps one total for each side.</p><p>A funnel opens the focus range into a strip of buckets, each coloured by % at-or-over, with the 50% crossing marked. The bar under it shows how many samples fell below, within and above the range.</p></div>
+  <div data-n="B"><h2>B · Curve on full scale</h2><p>One chart on the full 0 to full-scale axis: % at-or-over plotted per bucket as an S-curve, dot size by sample count. The focus range is a shaded band with its edges labelled. Below and above show as flat dashed lines at their pooled %.</p><p>Most literal "where am I on the scale" view, but a narrow range (say 50 gf of 1000) gets squeezed into a sliver.</p></div>
+  <div data-n="C"><h2>C · Minimap + histogram</h2><p>A small full-scale minimap on top, like a scrollbar, shows the focus range and the below and above totals. Under it, the range itself as stacked bars of under (blue) and over (amber) counts, so you see both the split and how much data each bucket has.</p><p>Below and above get end bars on the same count axis, cut with a break mark when they tower over the range.</p></div>
+</div>
+<p class="small">Colour note: the table today tints rows light blue (mostly under) and light purple (mostly over). Blue and purple are nearly identical for red-green colour-blind readers (ΔE 0.4 under deuteranopia), so this mockup uses blue and amber, and tints the table the same way.</p>
+</div>
+<div id="tip"></div>
+
+<script>
+{
+const M={
+  iaf:{full:30,full0:30,step:.5,cMin:0,cMax:30,cStep:.5,wMin:1,wMax:30,wStep:1,T:3.2,s:.28,peak:9,widths:[1,.5,.25,.2,.1],dp:2,name:"IAF",tick:5},
+  max:{full:1000,step:25,cMin:0,cMax:1000,cStep:25,wMin:50,wMax:1000,wStep:50,T:410,s:11,peak:640,widths:[200,100,50,25,10,5],dp:0,name:"max pressure",tick:200}};
+const S={m:"max",v:"A",dark:false,live:true,
+  cfg:{iaf:{c:4,w:6,bw:.25},max:{c:400,w:300,bw:25}},
+  smp:{iaf:[],max:[]},last:{iaf:null,max:null}};
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const gauss=()=>Math.sqrt(-2*Math.log(rnd()+1e-9))*Math.cos(2*Math.PI*rnd());
+function draw1(m){const k=M[m];let f=rnd()<.6?rnd()*k.peak:k.T+gauss()*k.T*.12;if(rnd()<.05)f=k.peak+rnd()*k.peak*.4;f=Math.max(0,f);
+  const p=1/(1+Math.exp(-(f-k.T)/k.s));return{f:+f.toFixed(m=="iaf"?3:1),u:f<.02||rnd()>p}}
+function fill(m,n){for(let i=0;i<n;i++)S.smp[m].push(draw1(m))}
+const rng=m=>{const c=S.cfg[m];return[Math.max(0,+(c.c-c.w/2).toFixed(6)),+(c.c+c.w/2).toFixed(6)]};
+function counts(m){const[lo,hi]=rng(m),bw=S.cfg[m].bw,n=Math.max(1,Math.ceil((hi-lo)/bw-1e-9));
+  const d={lo,hi,bw,n,U:Array(n).fill(0),O:Array(n).fill(0),bu:0,bo:0,au:0,ao:0};
+  for(const s of S.smp[m]){if(s.f<lo)s.u?d.bu++:d.bo++;else if(s.f>=hi)s.u?d.au++:d.ao++;else{let b=Math.min(n-1,Math.floor((s.f-lo)/bw));s.u?d.U[b]++:d.O[b]++}}return d}
+fill("iaf",3500);fill("max",3500);
+const fmt=(x,dp)=>x.toLocaleString("en-US",{minimumFractionDigits:dp,maximumFractionDigits:dp});
+const N=x=>x.toLocaleString("en-US");
+const pct=(o,t)=>t?o/t*100:null;
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function mix(a,b,t){const A=hex(a),B=hex(b);return"rgb("+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(",")+")"}
+let HC=null;function heat(p){if(!HC){const cs=getComputedStyle(app);HC=["--un","--ov","--mid"].map(v=>cs.getPropertyValue(v).trim())}const[un,ov,mid]=HC;
+  if(p==null)return"none";return p<50?mix(un,mid,p/50):mix(mid,ov,(p-50)/50)}
+function crossing(d){let prev=null;for(let i=0;i<d.n;i++){const t=d.U[i]+d.O[i];if(t<15)continue;const p=d.O[i]/t*100,x=d.lo+(i+.5)*d.bw;
+  if(prev&&prev.p<50&&p>=50)return prev.x+(50-prev.p)/(p-prev.p)*(x-prev.x);prev={p,x}}return null}
+function nice(full,W){const k=M[S.m];let t=k.tick;if(W<520)t*=2;const a=[];for(let v=0;v<=full+1e-9;v+=t)a.push(+v.toFixed(3));return a}
+const app=document.getElementById("app"),svg=document.getElementById("svg"),tip=document.getElementById("tip");
+const T=(x,y,s,o="")=>`<text x="${x}" y="${y}" ${o}>${s}</text>`;
+const tipAttr=s=>` data-tip="${s.replace(/"/g,"&quot;")}"`;
+function cellTip(lab,u,o){const t=u+o;return tipAttr(`<b>${lab}</b><br>Under ${N(u)} · Over ${N(o)}<br>${t?(o/t*100).toFixed(1)+"% at-or-over":"no samples yet"}`)}
+
+function render(){HC=null;
+  const m=S.m,k=M[m],c=S.cfg[m],d=counts(m),dp=k.dp,unit=" gf",last=S.last[m];
+  const full=Math.max(k.full,Math.ceil(d.hi/k.step)*k.step);
+  const tot=S.smp[m].length,bT=d.bu+d.bo,aT=d.au+d.ao,wT=tot-bT-aT,cx=crossing(d);
+  const lastIdx=last&&last.f>=d.lo&&last.f<d.hi?Math.min(d.n-1,Math.floor((last.f-d.lo)/d.bw)):last?(last.f<d.lo?-1:d.n):null;
+  // ribbon + now
+  rC.textContent=fmt(c.c,dp?1:0)+unit;rW.textContent=fmt(c.w,dp?0:0)+unit;rR.textContent=fmt(d.lo,dp)+" – "+fmt(d.hi,dp)+unit;rN.textContent=N(tot);
+  cOut.textContent=c.c;wOut.textContent=c.w;
+  now.innerHTML=last?`Now <b>${fmt(last.f,dp)} gf</b> · ${last.u?"under":"over"}`+(cx?` · 50% crossing <b>≈ ${fmt(cx,dp?2:0)} gf</b>`:""):"Waiting for samples";
+  // table
+  const row=(lab,u,o,i,flash)=>{const t=u+o,p=pct(o,t);let bg=i%2?"var(--zeb)":"var(--fbg)";if(t>=50&&p<=20)bg="var(--unT)";else if(t>=50&&p>=80)bg="var(--ovT)";
+    const fu=flash&&last.u?"var(--flash)":bg,fo=flash&&!last.u?"var(--flash)":bg;
+    return`<tr><td style="background:${bg}">${lab}</td><td style="background:${fu}">${N(u)}</td><td style="background:${fo}">${N(o)}</td><td style="background:${bg}">${p==null?"—":p.toFixed(1)}</td></tr>`};
+  let h=row("&lt; "+d.lo.toFixed(2),d.bu,d.bo,0,lastIdx===-1);
+  for(let i=0;i<d.n;i++)h+=row((d.lo+i*d.bw).toFixed(2)+" &lt; "+Math.min(d.lo+(i+1)*d.bw,d.hi).toFixed(2),d.U[i],d.O[i],i+1,lastIdx===i);
+  h+=row("≥ "+d.hi.toFixed(2),d.au,d.ao,d.n+1,lastIdx===d.n);tb.innerHTML=h;
+  // chart
+  const W=svg.clientWidth,H=svg.clientHeight,L=8,R=8,X=f=>L+f/full*(W-L-R);
+  const ink="var(--fink)",ink2="var(--fink2)",ink3="var(--fink3)";
+  let s=`<defs><pattern id="hp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.6" height="6" fill="var(--fink)" opacity=".28"/></pattern></defs><g font-size="12" fill="${ink2}" font-family="inherit">`;
+  const pB=pct(d.bo,bT),pA=pct(d.ao,aT),bLab="&lt; "+fmt(d.lo,dp),aLab="≥ "+fmt(d.hi,dp);
+  const axis=(y)=>{let a=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="${ink3}" stroke-width="1" opacity=".5"/>`;const tk=nice(full,W);
+    tk.forEach((v,i)=>{const x=X(v);a+=`<line x1="${x}" x2="${x}" y1="${y}" y2="${y+4}" stroke="${ink3}"/>`+T(x,y+17,fmt(v,0)+(i==tk.length-1?" gf":""),`text-anchor="${i==0?"start":i==tk.length-1?"end":"middle"}"`)});return a};
+  const rangeLabels=(y)=>{const x0=X(d.lo),x1=X(d.hi),xc=X(Math.min(c.c,full));let a="";
+    if(x1-x0>110){a+=T(x0,y,fmt(d.lo,dp),`text-anchor="middle" fill="${ink}" font-weight="600"`)+T(x1,y,fmt(d.hi,dp),`text-anchor="middle" fill="${ink}" font-weight="600"`)+T(xc,y,"◆ "+fmt(c.c,dp?1:0),`text-anchor="middle" fill="${ink2}"`)}
+    else a+=T(Math.min(Math.max((x0+x1)/2,60),W-60),y,fmt(d.lo,dp)+" – "+fmt(d.hi,dp)+" · ◆ "+fmt(c.c,dp?1:0),`text-anchor="middle" fill="${ink}" font-weight="600"`);return a};
+  const needle=(y0,y1)=>last?`<line x1="${X(last.f)}" x2="${X(last.f)}" y1="${y0}" y2="${y1}" stroke="${ink}" stroke-width="2"/><circle cx="${X(last.f)}" cy="${y0}" r="3.5" fill="${last.u?"var(--un)":"var(--ov)"}" stroke="var(--fbg)" stroke-width="2"/>`:"";
+  let extra="";
+  if(S.v=="A"){
+    const ty=34,th=22;
+    s+=rangeLabels(ty-10);
+    s+=`<rect x="${L}" y="${ty}" width="${W-L-R}" height="${th}" rx="4" fill="var(--trk)"/>`;
+    if(X(d.lo)-L>1)s+=`<rect x="${L}" y="${ty}" width="${X(d.lo)-L}" height="${th}" fill="${pB==null?"none":heat(pB)}" opacity=".55"${cellTip("Below range ("+bLab+" gf)",d.bu,d.bo)}/><rect x="${L}" y="${ty}" width="${X(d.lo)-L}" height="${th}" fill="url(#hp)" pointer-events="none"/>`;
+    if(W-R-X(d.hi)>1)s+=`<rect x="${X(d.hi)}" y="${ty}" width="${W-R-X(d.hi)}" height="${th}" fill="${pA==null?"none":heat(pA)}" opacity=".55"${cellTip("Above range ("+aLab+" gf)",d.au,d.ao)}/><rect x="${X(d.hi)}" y="${ty}" width="${W-R-X(d.hi)}" height="${th}" fill="url(#hp)" pointer-events="none"/>`;
+    for(let i=0;i<d.n;i++){const t=d.U[i]+d.O[i],a=d.lo+i*d.bw,b=Math.min(a+d.bw,d.hi);s+=`<rect x="${X(a)}" y="${ty}" width="${Math.max(.5,X(b)-X(a))}" height="${th}" fill="${t?heat(d.O[i]/t*100):"var(--fbg)"}"/>`}
+    s+=`<rect x="${X(d.lo)-1}" y="${ty-3}" width="${X(d.hi)-X(d.lo)+2}" height="${th+6}" rx="3" fill="none" stroke="${ink}" stroke-width="2"/>`;
+    s+=`<line x1="${X(c.c)}" x2="${X(c.c)}" y1="${ty-3}" y2="${ty+th+3}" stroke="${ink}" stroke-dasharray="2 2"/>`;
+    s+=needle(ty-6,ty+th+4)+axis(ty+th+8);
+    // funnel
+    const zy=128,zh=58,ew=Math.min(78,W*.11),g=6,z0=L+ew+g,z1=W-R-ew-g,ZX=f=>z0+(f-d.lo)/(d.hi-d.lo)*(z1-z0);
+    s+=`<path d="M${X(d.lo)} ${ty+th+3} L${X(d.hi)} ${ty+th+3} L${z1} ${zy-4} L${z0} ${zy-4}Z" fill="${ink}" opacity=".06"/>`;
+    s+=`<line x1="${X(d.lo)}" y1="${ty+th+3}" x2="${z0}" y2="${zy-4}" stroke="${ink3}" stroke-dasharray="3 3"/><line x1="${X(d.hi)}" y1="${ty+th+3}" x2="${z1}" y2="${zy-4}" stroke="${ink3}" stroke-dasharray="3 3"/>`;
+    const endCell=(x,lab,u,o,flash)=>{const t=u+o,p=pct(o,t);return`<g${cellTip(lab+" gf (one total)",u,o)}><rect x="${x}" y="${zy}" width="${ew}" height="${zh}" rx="4" fill="${p==null?"var(--trk)":heat(p)}"/><rect x="${x}" y="${zy}" width="${ew}" height="${zh}" rx="4" fill="url(#hp)"/>${flash?`<rect x="${x+1}" y="${zy+1}" width="${ew-2}" height="${zh-2}" rx="3" fill="none" stroke="${ink}" stroke-width="2"/>`:""}</g>`+T(x+ew/2,zy+zh+16,lab,`text-anchor="middle"`)+T(x+ew/2,zy+zh+31,N(t),`text-anchor="middle" fill="${ink3}"`)};
+    s+=endCell(L,bLab,d.bu,d.bo,lastIdx===-1)+endCell(z1+g,aLab,d.au,d.ao,lastIdx===d.n);
+    const cw=(z1-z0)/d.n;
+    for(let i=0;i<d.n;i++){const t=d.U[i]+d.O[i],p=pct(d.O[i],t),x=z0+i*cw,lab=fmt(d.lo+i*d.bw,dp)+"–"+fmt(Math.min(d.lo+(i+1)*d.bw,d.hi),dp)+" gf";
+      s+=`<rect x="${x+1}" y="${zy}" width="${Math.max(.5,cw-2)}" height="${zh}" rx="${cw>8?3:0}" fill="${p==null?"var(--trk)":heat(p)}"${cellTip(lab,d.U[i],d.O[i])}/>`;
+      if(lastIdx===i)s+=`<rect x="${x+2}" y="${zy+1}" width="${Math.max(1,cw-4)}" height="${zh-2}" rx="2" fill="none" stroke="${ink}" stroke-width="2" pointer-events="none"/>`;
+      if(cw>=34&&p!=null)s+=T(x+cw/2,zy+zh/2+4,Math.round(p)+"%",`text-anchor="middle" font-size="11.5" font-weight="600" fill="${Math.abs(p-50)>28?"#fff":"var(--fink)"}" pointer-events="none"`)}
+    const every=Math.max(1,Math.ceil(48/cw));
+    for(let i=0;i<=d.n;i+=every){const x=Math.min(z0+i*cw,z1);s+=`<line x1="${x}" x2="${x}" y1="${zy+zh+2}" y2="${zy+zh+6}" stroke="${ink3}"/>`+T(x,zy+zh+18,fmt(Math.min(d.lo+i*d.bw,d.hi),dp),`text-anchor="middle"`)}
+    if(cx){const x=ZX(cx);s+=`<line x1="${x}" x2="${x}" y1="${zy-8}" y2="${zy}" stroke="${ink}" stroke-width="1.5"/><line x1="${x}" x2="${x}" y1="${zy+zh}" y2="${zy+zh+24}" stroke="${ink}" stroke-width="1.5"/>`+T(x,zy+zh+40,"50% crossing ≈ "+fmt(cx,dp?2:0)+" gf",`text-anchor="${x>W-120?"end":x<120?"start":"middle"}" fill="${ink}" font-weight="600"`)}
+    if(last&&last.f>=d.lo&&last.f<d.hi)s+=`<path d="M${ZX(last.f)-5} ${zy-9}L${ZX(last.f)+5} ${zy-9}L${ZX(last.f)} ${zy-2}Z" fill="${ink}"/>`;
+    s+=T(L,zy-12,"Focus range, by bucket",`fill="${ink2}"`).replace("<text",`<text font-weight="600"`);
+    // share bar
+    const sh=(n)=>tot?n/tot*100:0;
+    extra=`<div class="share"><i style="width:${sh(bT)}%;background:var(--fink3);opacity:.55"></i><i style="width:${sh(wT)}%;background:var(--fink)"></i><i style="width:${sh(aT)}%;background:var(--fink3);opacity:.55"></i></div><div class="shl"><span>Below ${sh(bT).toFixed(0)}% · ${N(bT)}</span><span><b style="color:var(--fink)">Within ${sh(wT).toFixed(0)}% · ${N(wT)}</b></span><span>Above ${sh(aT).toFixed(0)}% · ${N(aT)}</span></div>`;
+  }
+  if(S.v=="B"){
+    const top=40,bot=H-40,Y=p=>bot-(p/100)*(bot-top);
+    s+=`<rect x="${X(d.lo)}" y="${top-6}" width="${X(d.hi)-X(d.lo)}" height="${bot-top+6}" fill="${ink}" opacity=".07"/>`;
+    s+=`<line x1="${X(d.lo)}" x2="${X(d.lo)}" y1="${top-6}" y2="${bot}" stroke="${ink}" stroke-width="1.5"/><line x1="${X(d.hi)}" x2="${X(d.hi)}" y1="${top-6}" y2="${bot}" stroke="${ink}" stroke-width="1.5"/><line x1="${X(c.c)}" x2="${X(c.c)}" y1="${top-6}" y2="${bot}" stroke="${ink}" stroke-dasharray="2 3" opacity=".6"/>`;
+    s+=rangeLabels(top-14);
+    [0,50,100].forEach(p=>{s+=`<line x1="${L}" x2="${W-R}" y1="${Y(p)}" y2="${Y(p)}" stroke="${ink3}" opacity="${p==50?.6:.25}" ${p==50?'stroke-dasharray="4 4"':""}/>`+T(W-R,Y(p)-7,p+"% over",`text-anchor="end" font-size="11" fill="${ink3}"`)});
+    if(pB!=null&&X(d.lo)-L>4){s+=`<line x1="${L}" x2="${X(d.lo)-3}" y1="${Y(pB)}" y2="${Y(pB)}" stroke="${heat(pB)}" stroke-width="3" stroke-dasharray="6 4"${cellTip("Below range ("+bLab+" gf, one total)",d.bu,d.bo)}/>`;
+      if(X(d.lo)-L>120)s+=T((L+X(d.lo))/2,Y(pB)+(pB>70?18:-8),"below: "+pB.toFixed(1)+"% · "+N(bT),`text-anchor="middle"`)}
+    if(pA!=null&&W-R-X(d.hi)>4){s+=`<line x1="${X(d.hi)+3}" x2="${W-R}" y1="${Y(pA)}" y2="${Y(pA)}" stroke="${heat(pA)}" stroke-width="3" stroke-dasharray="6 4"${cellTip("Above range ("+aLab+" gf, one total)",d.au,d.ao)}/>`;
+      if(W-R-X(d.hi)>120)s+=T((X(d.hi)+W-R)/2,Y(pA)+(pA>70?18:-8),"above: "+pA.toFixed(1)+"% · "+N(aT),`text-anchor="middle"`)}
+    const pts=[],mx=Math.max(1,...d.U.map((u,i)=>u+d.O[i]));
+    for(let i=0;i<d.n;i++){const t=d.U[i]+d.O[i];if(t)pts.push([X(d.lo+(i+.5)*d.bw),Y(d.O[i]/t*100),i,t])}
+    if(pts.length>1)s+=`<polyline points="${pts.map(p=>p[0]+","+p[1]).join(" ")}" fill="none" stroke="${ink}" stroke-width="2" opacity=".75"/>`;
+    pts.forEach(([x,y,i,t])=>{const p=d.O[i]/t*100,lab=fmt(d.lo+i*d.bw,dp)+"–"+fmt(Math.min(d.lo+(i+1)*d.bw,d.hi),dp)+" gf";
+      s+=`<circle cx="${x}" cy="${y}" r="${2.5+3.5*Math.sqrt(t/mx)}" fill="${heat(p)}" stroke="${lastIdx===i?ink:"var(--fbg)"}" stroke-width="2"${cellTip(lab,d.U[i],d.O[i])}/>`});
+    if(cx)s+=`<line x1="${X(cx)}" x2="${X(cx)}" y1="${Y(50)-14}" y2="${Y(50)+14}" stroke="${ink}" stroke-width="2"/>`;
+    s+=needle(bot,bot+6)+axis(bot+6);
+  }
+  if(S.v=="C"){
+    const my=22,mh=14;
+    s+=`<rect x="${L}" y="${my}" width="${W-L-R}" height="${mh}" rx="3" fill="var(--trk)"/>`;
+    s+=`<rect x="${L}" y="${my}" width="${Math.max(0,X(d.lo)-L)}" height="${mh}" fill="url(#hp)"${cellTip("Below range",d.bu,d.bo)}/><rect x="${X(d.hi)}" y="${my}" width="${Math.max(0,W-R-X(d.hi))}" height="${mh}" fill="url(#hp)"${cellTip("Above range",d.au,d.ao)}/>`;
+    s+=`<rect x="${X(d.lo)}" y="${my-3}" width="${Math.max(3,X(d.hi)-X(d.lo))}" height="${mh+6}" rx="3" fill="${ink}" opacity=".85"/>`;
+    s+=rangeLabels(my-8)+needle(my-4,my+mh+4);
+    s+=T(L,my+mh+15,fmt(0,0),`font-size="11"`)+T(W-R,my+mh+15,fmt(full,0)+" gf",`text-anchor="end" font-size="11"`);
+    const top=86,bot=H-38,ew=Math.min(60,W*.09),g=10,z0=L+ew+g,z1=W-R-ew-g,cw=(z1-z0)/d.n;
+    s+=`<path d="M${X(d.lo)} ${my+mh+3}L${X(d.hi)} ${my+mh+3}L${z1} ${top-14}L${z0} ${top-14}Z" fill="${ink}" opacity=".05"/>`;
+    const mx=Math.max(1,...d.U.map((u,i)=>u+d.O[i])),cap=mx*1.15,Y=v=>bot-Math.min(v,cap)/cap*(bot-top);
+    const bar=(x,w,u,o,lab,flash,hatch)=>{let a=`<g${cellTip(lab,u,o)}><rect x="${x}" y="${top}" width="${w}" height="${bot-top}" fill="transparent"/>`;
+      const yu=Y(u),yo=Y(u+o);if(u)a+=`<rect x="${x}" y="${yu}" width="${w}" height="${bot-yu}" fill="var(--un)" rx="${w>6?2:0}"/>`;
+      if(o)a+=`<rect x="${x}" y="${yo}" width="${w}" height="${Math.max(0,(u?yu-2:bot)-yo)}" fill="var(--ov)" rx="${w>6?2:0}"/>`;
+      if(hatch&&u+o)a+=`<rect x="${x}" y="${yo}" width="${w}" height="${bot-yo}" fill="url(#hp)"/>`;
+      if(u+o>cap)a+=`<path d="M${x-2} ${top+10}l${w+4} -6M${x-2} ${top+15}l${w+4} -6" stroke="var(--fbg)" stroke-width="3"/>`;
+      if(flash)a+=`<rect x="${x-2}" y="${Math.min(yo,bot-4)-3}" width="${w+4}" height="3" fill="${ink}"/>`;
+      return a+"</g>"};
+    [.5,1].forEach(f=>{const v=Math.round(cap*f*0.87/10)*10||1;s+=`<line x1="${z0}" x2="${z1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${ink3}" opacity=".25"/>`+T(z0+2,Y(v)-3,N(v),`font-size="11" fill="${ink3}"`)});
+    s+=bar(L+6,ew-12,d.bu,d.bo,"Below range ("+bLab+" gf, one total)",lastIdx===-1,1)+T(L+ew/2,bot+16,bLab,`text-anchor="middle"`)+T(L+ew/2,Math.max(top-2,Y(bT)-6),N(bT),`text-anchor="middle" fill="${ink}" font-size="11.5"`);
+    s+=bar(z1+g+6,ew-12,d.au,d.ao,"Above range ("+aLab+" gf, one total)",lastIdx===d.n,1)+T(z1+g+ew/2,bot+16,aLab,`text-anchor="middle"`)+T(z1+g+ew/2,Math.max(top-2,Y(aT)-6),N(aT),`text-anchor="middle" fill="${ink}" font-size="11.5"`);
+    for(let i=0;i<d.n;i++){const lab=fmt(d.lo+i*d.bw,dp)+"–"+fmt(Math.min(d.lo+(i+1)*d.bw,d.hi),dp)+" gf";s+=bar(z0+i*cw+(cw>4?1:0),Math.max(.6,cw-(cw>4?2:0)),d.U[i],d.O[i],lab,lastIdx===i,0)}
+    s+=`<line x1="${z0}" x2="${z1}" y1="${bot}" y2="${bot}" stroke="${ink3}"/>`;
+    const every=Math.max(1,Math.ceil(48/cw));
+    for(let i=0;i<=d.n;i+=every){const x=Math.min(z0+i*cw,z1);s+=T(x,bot+16,fmt(Math.min(d.lo+i*d.bw,d.hi),dp),`text-anchor="middle"`)}
+    if(cx){const x=z0+(cx-d.lo)/(d.hi-d.lo)*(z1-z0);s+=`<line x1="${x}" x2="${x}" y1="${top-8}" y2="${bot}" stroke="${ink}" stroke-width="1.5" stroke-dasharray="4 3"/>`+T(x,bot+32,"50% ≈ "+fmt(cx,dp?2:0)+" gf",`text-anchor="${x>W-90?"end":"middle"}" fill="${ink}" font-weight="600"`)}
+  }
+  svg.innerHTML=s+"</g>";svg.parentNode.classList.toggle("vA",S.v=="A");
+  document.getElementById("extra").innerHTML=extra;
+  leg.innerHTML=S.v=="C"?`<span><i class="sw" style="background:var(--un)"></i>Under threshold</span><span><i class="sw" style="background:var(--ov)"></i>At or over threshold</span><span><i class="sw hat"></i>Outside range (one total each side)</span><span>Black mark: last sample</span>`
+    :`<span><i class="sw grad"></i>0% → 50% → 100% at-or-over</span><span><i class="sw hat"></i>Outside range (one total each side)</span><span><i class="sw" style="background:var(--fink);width:3px"></i>Current force</span>${S.v=="A"?"<span>Outlined cell: last sample</span>":"<span>Dot size: samples in bucket</span>"}`;
+  pTitle.textContent="RANGE OVERVIEW · "+(m=="iaf"?"IAF":"MAX")+" · 0–"+fmt(full,0)+" gf";
+  document.querySelectorAll("#notes>div").forEach(n=>n.classList.toggle("on",n.dataset.n==S.v));
+}
+// controls
+const press=(seg,attr,val)=>seg.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset[attr]==val));
+function bSeg(){const k=M[S.m];document.getElementById("bSeg").innerHTML=k.widths.map(w=>`<button data-b="${w}" aria-pressed="${w==S.cfg[S.m].bw}">${w}</button>`).join("")}
+vSeg.onclick=e=>{const b=e.target.closest("button");if(!b)return;S.v=b.dataset.v;press(vSeg,"v",S.v);render()};
+mSeg.onclick=e=>{const b=e.target.closest("button");if(!b)return;S.m=b.dataset.m;press(mSeg,"m",S.m);bSeg();render()};
+document.getElementById("bSeg").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.cfg[S.m].bw=+b.dataset.b;bSeg();render()};
+tSeg.onclick=e=>{const b=e.target.closest("button");if(!b)return;S.dark=b.dataset.t=="dark";press(tSeg,"t",b.dataset.t);app.classList.toggle("dark",S.dark);render()};
+const stepC=(key,dir)=>{const k=M[S.m],c=S.cfg[S.m],st=key=="c"?k.cStep:k.wStep,lo=key=="c"?k.cMin:k.wMin,hi=key=="c"?k.cMax:k.wMax;
+  const v=Math.min(hi,Math.max(lo,+(c[key]+dir*st).toFixed(4)));if(v==c[key])return;c[key]=v;S.smp[S.m]=[];S.last[S.m]=null;fill(S.m,3500);render()};
+cDn.onclick=()=>stepC("c",-1);cUp.onclick=()=>stepC("c",1);wDn.onclick=()=>stepC("w",-1);wUp.onclick=()=>stepC("w",1);
+live.onclick=()=>{S.live=!S.live;live.textContent=S.live?"Pause":"Resume"};
+clr.onclick=()=>{S.smp[S.m]=[];S.last[S.m]=null;render()};
+setInterval(()=>{if(!S.live)return;const s=draw1(S.m);S.smp[S.m].push(s);S.last[S.m]=s;if(S.smp[S.m].length>40000)S.smp[S.m].shift();render()},110);
+const ro=new ResizeObserver(render);ro.observe(svg);
+svg.addEventListener("mousemove",e=>{const t=e.target.closest("[data-tip]");if(!t){tip.style.opacity=0;return}tip.innerHTML=t.dataset.tip;tip.style.opacity=1;
+  const r=tip.getBoundingClientRect();tip.style.left=Math.min(innerWidth-r.width-8,e.clientX+14)+"px";tip.style.top=(e.clientY-r.height-12)+"px"});
+svg.addEventListener("mouseleave",()=>tip.style.opacity=0);
+bSeg();render();
+}
+</script>
+</body>
+</html>

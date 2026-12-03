@@ -41,8 +41,16 @@ public static class CaptureActions
     public const string BucketUp       = "bucket.increase";
     public const string BucketDown     = "bucket.decrease";
 
+    // Range overview chart (iaf / max): next tab, Zoom strip → Curve → Minimap → …
+    public const string OverviewCycle  = "overview.cycle";
+
     public static readonly IReadOnlyList<string> All =
-        [Toggle, Start, Stop, Clear, ShowPage, CenterUp, CenterDown, WidthUp, WidthDown, BucketUp, BucketDown];
+        [Toggle, Start, Stop, Clear, ShowPage, CenterUp, CenterDown, WidthUp, WidthDown, BucketUp, BucketDown, OverviewCycle];
+
+    /// <summary>Actions that only make sense on iaf / max and may omit the
+    /// target (= the visible iaf / max page).</summary>
+    public static bool IsAccumulatorPageAction(string action)
+        => AccumulatorAdjustment(action) is not null || action == OverviewCycle;
 
     /// <summary>For an accumulator-setting action: which setting and which way.</summary>
     public static (AccumulatorSetting Setting, int Direction)? AccumulatorAdjustment(string action) => action switch
@@ -98,8 +106,21 @@ public interface ICaptureSurface
     /// UI controls. Returns an error message, or null on success.</summary>
     string? AdjustAccumulator(AccumulatorSetting setting, int direction);
 
-    /// <summary>Raised (on the UI thread) after capture start/stop, a page change
-    /// or an accumulator setting change.</summary>
+    /// <summary>The iaf / max range overview tab: "zoom", "curve" or "minimap".
+    /// One setting, shared by both pages.</summary>
+    string RangeOverviewTab { get; }
+
+    /// <summary>Switches the range overview to its next tab, as clicking it
+    /// would (saved, and shown on both pages). Returns an error message, or
+    /// null on success.</summary>
+    string? CycleRangeOverview();
+
+    /// <summary>The iaf / max charts' "Min count" filter (0–20): counts below it
+    /// are hidden in the range overview (the table shows all). Shared by both pages.</summary>
+    int AccumulatorMinCount { get; }
+
+    /// <summary>Raised (on the UI thread) after capture start/stop, a page change,
+    /// an accumulator setting change or a range overview tab change.</summary>
     event EventHandler? StateChanged;
 }
 
@@ -138,11 +159,12 @@ public sealed class CaptureControlHandler : IControlHandler
             return ControlResult.Fail($"Unknown action \"{action}\". Expected one of: {string.Join(", ", CaptureActions.All)}.");
 
         var adjust = CaptureActions.AccumulatorAdjustment(action);
+        bool accumPageOnly = CaptureActions.IsAccumulatorPageAction(action);
         var target = command.Target?.ToLowerInvariant();
 
-        // Accumulator settings may omit the target (or say "current"): they then
-        // act on whichever of iaf / max is showing, and never switch pages.
-        if (adjust is not null && target is null or CaptureTargets.Current)
+        // Accumulator settings / overview may omit the target (or say "current"):
+        // they then act on whichever of iaf / max is showing, and never switch pages.
+        if (accumPageOnly && target is null or CaptureTargets.Current)
         {
             var page = _surface.CurrentPage;
             if (page is not (CaptureTargets.Iaf or CaptureTargets.Max))
@@ -155,7 +177,7 @@ public sealed class CaptureControlHandler : IControlHandler
         if (!CaptureTargets.All.Contains(target))
             return ControlResult.Fail($"Unknown target \"{command.Target}\". Expected one of: {string.Join(", ", CaptureTargets.All)}.");
 
-        if (adjust is not null && target is not (CaptureTargets.Iaf or CaptureTargets.Max))
+        if (accumPageOnly && target is not (CaptureTargets.Iaf or CaptureTargets.Max))
             return ControlResult.Fail($"\"{action}\" applies only to the iaf and max pages.");
 
         // Read before navigating: going from max to iaf carries a running
@@ -171,6 +193,10 @@ public sealed class CaptureControlHandler : IControlHandler
         if (adjust is { } a)
             return _surface.AdjustAccumulator(a.Setting, a.Direction) is { } error
                 ? ControlResult.Fail(error) : ControlResult.Success;
+
+        if (action == CaptureActions.OverviewCycle)
+            return _surface.CycleRangeOverview() is { } cycleError
+                ? ControlResult.Fail(cycleError) : ControlResult.Success;
 
         if (action == CaptureActions.Clear)
             return _surface.PressClear() ? ControlResult.Success
@@ -192,8 +218,8 @@ public sealed class CaptureControlHandler : IControlHandler
     }
 
     /// <summary>{"page": "...", "capturing": {"iaf": bool, ...},
-    /// "accumulator": {"iaf": {"center","width","min","max","bucket"}, "max": {...}}}.
-    /// Call on the UI thread.</summary>
+    /// "accumulator": {"iaf": {"center","width","min","max","bucket"}, "max": {...}},
+    /// "overview": "zoom" | "curve" | "minimap", "minCount": 0–20}. Call on the UI thread.</summary>
     public JsonObject BuildState()
     {
         var capturing = new JsonObject();
@@ -213,6 +239,8 @@ public sealed class CaptureControlHandler : IControlHandler
             ["page"] = _surface.CurrentPage,
             ["capturing"] = capturing,
             ["accumulator"] = accumulator,
+            ["overview"] = _surface.RangeOverviewTab,
+            ["minCount"] = _surface.AccumulatorMinCount,
         };
     }
 }

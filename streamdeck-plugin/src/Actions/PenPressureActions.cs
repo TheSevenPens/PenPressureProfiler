@@ -19,6 +19,7 @@ public sealed class PenPressureActions
     public const string ClearUuid   = PluginUuid + ".clear";
     public const string PageUuid    = PluginUuid + ".page";
     public const string AdjustUuid  = PluginUuid + ".adjust";
+    public const string OverviewUuid = PluginUuid + ".overview";
     public const int    DefaultPort = 47820;
     private const string DefaultTarget = "iaf";
 
@@ -39,6 +40,14 @@ public sealed class PenPressureActions
         ["bucket"] = ("bucket", "Bucket"),
     };
     private static readonly string[] AdjustTargets = ["iaf", "max"];
+
+    // Overview key: state "overview" value → key title (the app's tab name).
+    private static readonly Dictionary<string, string> OverviewTitles = new()
+    {
+        ["zoom"]    = "Zoom\nstrip",
+        ["curve"]   = "Curve",
+        ["minimap"] = "Minimap",
+    };
 
     private sealed class Key(string action, string context)
     {
@@ -65,7 +74,8 @@ public sealed class PenPressureActions
         // Images set at runtime (offline looks, adjust direction); the rest come
         // from the manifest.
         foreach (var name in new[] { "key-capture-offline", "key-clear-offline", "key-page-offline",
-                                     "key-adjust-up", "key-adjust-down", "key-adjust-up-offline", "key-adjust-down-offline" })
+                                     "key-adjust-up", "key-adjust-down", "key-adjust-up-offline", "key-adjust-down-offline",
+                                     "key-overview", "key-overview-offline" })
             _images[name] = SvgDataUri(Path.Combine(pluginDir, "imgs", name + ".svg"));
 
         _sd.EventReceived += OnEventAsync;
@@ -134,13 +144,14 @@ public sealed class PenPressureActions
             AdjustUuid  => key.Setting == "bucket"
                 ? $"bucket.{(key.Up ? "increase" : "decrease")}"
                 : $"range.{key.Setting}.{(key.Up ? "increase" : "decrease")}",   // range.center.* / range.width.*
+            OverviewUuid => "overview.cycle",
             _           => "clear",
         };
 
-        // Adjust keys act on whichever of IAF / Max is showing and never switch
-        // pages: elsewhere they're dimmed and just alert.
+        // Adjust and Overview keys act on whichever of IAF / Max is showing and
+        // never switch pages: elsewhere they're dimmed and just alert.
         string? target = key.Target;
-        if (key.Action == AdjustUuid)
+        if (key.Action is AdjustUuid or OverviewUuid)
         {
             if (CurrentAccumPage() is null)
             {
@@ -204,6 +215,16 @@ public sealed class PenPressureActions
                 else title = $"{label}\n{(connected ? "–" : "offline")}";
                 image = $"key-adjust-{(key.Up ? "up" : "down")}{(page is null ? "-offline" : "")}";
             }
+            else if (key.Action == OverviewUuid)
+            {
+                // The chart showing on the IAF / Max page; dimmed with "–" elsewhere.
+                var page = connected ? CurrentAccumPage() : null;
+                var tab = (state?["overview"] as JsonValue)?.ToString();
+                title = page is not null
+                    ? (tab is not null && OverviewTitles.TryGetValue(tab, out var t) ? t : "Chart")
+                    : $"Chart\n{(connected ? "–" : "offline")}";
+                image = page is null ? "key-overview-offline" : "key-overview";
+            }
             else
             {
                 title = connected ? names.Title : names.Short + "\noffline";
@@ -237,7 +258,7 @@ public sealed class PenPressureActions
             ["version"]   = (string?)_app.Hello?["version"],
         });
 
-    private static bool IsOurs(string? action) => action is CaptureUuid or ClearUuid or PageUuid or AdjustUuid;
+    private static bool IsOurs(string? action) => action is CaptureUuid or ClearUuid or PageUuid or AdjustUuid or OverviewUuid;
 
     /// <summary>Reads a key's settings, falling back to defaults. Returns false
     /// if any value was missing/invalid (so the defaults should be saved).</summary>
@@ -247,6 +268,8 @@ public sealed class PenPressureActions
 
         var t = Str(settings, "target");
         bool complete;
+        // Overview keys have no settings: they follow the visible IAF / Max page.
+        if (key.Action == OverviewUuid) return true;
         if (key.Action != AdjustUuid)
         {
             complete = t is not null && Targets.ContainsKey(t);
@@ -276,9 +299,12 @@ public sealed class PenPressureActions
         return complete;
     }
 
-    private static JsonObject ToSettings(Key key) => key.Action == AdjustUuid
-        ? new JsonObject { ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" }
-        : new JsonObject { ["target"] = key.Target };
+    private static JsonObject ToSettings(Key key) => key.Action switch
+    {
+        AdjustUuid   => new JsonObject { ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" },
+        OverviewUuid => new JsonObject(),
+        _            => new JsonObject { ["target"] = key.Target },
+    };
 
     /// <summary>"iaf" / "max" when that page is showing in the app, else null.</summary>
     private string? CurrentAccumPage()

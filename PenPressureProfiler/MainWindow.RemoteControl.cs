@@ -75,7 +75,7 @@ public partial class MainWindow : ICaptureSurface
     }
 
     /// <summary>Same paths as the UI: one spinner step on Center / Width (→
-    /// ApplyAccumulatorConfig, which rebuilds and CLEARS that page's buckets),
+    /// ApplyAccumulatorConfig; the data is kept, the range is a view of it),
     /// or selecting the neighbouring item in the bucket picker (data kept).</summary>
     string? ICaptureSurface.AdjustAccumulator(AccumulatorSetting setting, int direction)
     {
@@ -108,6 +108,20 @@ public partial class MainWindow : ICaptureSurface
             default:
                 return "Unknown setting.";
         }
+    }
+
+    string ICaptureSurface.RangeOverviewTab => chart_range_overview.Variant.ToName();
+
+    int ICaptureSurface.AccumulatorMinCount => _accumMinCount;
+
+    /// <summary>Selects the next tab in the strip, so it goes through
+    /// seg_range_overview_Changed exactly like a click (chart, setting, state).</summary>
+    string? ICaptureSurface.CycleRangeOverview()
+    {
+        if (_viewMode != "Accumulator" || !page_analysis.IsVisible)
+            return "Not on an accumulator page (iaf / max).";
+        seg_range_overview.SelectedItem = chart_range_overview.Variant.Next().ToLabel();
+        return null;
     }
 
     private static bool PressCaptureButton((Button Button, Action<object?, RoutedEventArgs> Click)? b)
