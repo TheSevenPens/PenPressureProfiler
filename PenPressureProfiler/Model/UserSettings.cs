@@ -69,6 +69,16 @@ public sealed class UserSettings
     [JsonPropertyName("accumulatorMinCount")]
     public int? AccumulatorMinCount { get; set; }
 
+    /// <summary>Whether the tablet max-pressure override is on. Null (never
+    /// set) means off. See <see cref="MaxPressureMath"/>.</summary>
+    [JsonPropertyName("maxPressureOverrideEnabled")]
+    public bool? MaxPressureOverrideEnabled { get; set; }
+
+    /// <summary>Raw pressure to treat as the tablet's max when the override is
+    /// on (WinTab only). Kept when the override is switched off.</summary>
+    [JsonPropertyName("maxPressureOverride")]
+    public int? MaxPressureOverride { get; set; }
+
     public static UserSettings Load(string? path = null)
     {
         try

@@ -61,7 +61,7 @@ The runtime interface for whichever backend is active.
 | `string? Start(IntPtr hwnd)` | Begins the session. Returns `null` on success or an error message. WinTab variants need a valid HWND; `AvaloniaPointerSession` ignores it. |
 | `void Stop()` | Stops the session — packets stop arriving. |
 | `void Dispose()` | Releases native resources. |
-| `int MaxPressure { get; }` | Driver-defined maximum raw pressure (used as denominator for normalization). On WinTab this is `axMax` of `WTInfo(WTI_DEVICES, DVC_NPRESSURE)`, so the tablet has `MaxPressure + 1` levels; shown in the status bar as **Max** (WinTab only). |
+| `int MaxPressure { get; }` | Driver-defined maximum raw pressure (used as denominator for normalization). On WinTab this is `axMax` of `WTInfo(WTI_DEVICES, DVC_NPRESSURE)`, so the tablet has `MaxPressure + 1` levels; shown in the status bar as **Max** (WinTab only). `PenSessionManager.MaxPressure` returns the Settings › tablet override instead when it is on (status bar shows **OVR**); `DriverMaxPressure` is always the driver's value. |
 | `PenPoint[] DrainPoints()` | Returns and clears all packets queued since the previous call. Called once per UI poll tick (`PenSessionManager.OnTick`). |
 | `IPenCaptureRegion? CaptureRegion { get; set; }` | **Spatial scope** of capture — see below. We set this on every backend. |
 
