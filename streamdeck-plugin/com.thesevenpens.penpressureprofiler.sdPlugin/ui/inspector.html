@@ -25,10 +25,13 @@
     .overview { display: none; }
     body.is-overview .hint.overview { display: block; }
     body.is-overview .page-row { display: none; }
+    .clear { display: none; }
+    body.is-clear .hint.clear { display: block; }
+    body.is-clear .page-row { display: none; }
   </style>
 </head>
 <body>
-  <!-- Capture / Page / Clear keys only: Adjust keys follow the visible IAF / Max page. -->
+  <!-- Capture / Page keys only: Clear, Adjust and Overview keys follow the visible page. -->
   <div class="row page-row">
     <label for="target">Page</label>
     <select id="target">
@@ -64,6 +67,11 @@
     chart (Zoom strip → Curve → Minimap) on whichever of IAF or Max is showing.
     The key shows the current chart; it's dimmed on other pages and never
     switches pages. The choice is shared by both pages, like the app's tabs.</div>
+  <!-- Clear keys only (no settings) -->
+  <div class="hint clear" style="margin-left: 12px">Clears whichever capture page is
+    showing, like the app's Delete key: the accumulator buckets on IAF / Max, all
+    captures on Response / Time Series. The key shows that page; it's dimmed on
+    other pages and never switches pages.</div>
   <div class="row">
     <label>App</label>
     <div class="status"><span id="dot" class="dot"></span><span id="status">Checking…</span></div>
@@ -93,6 +101,8 @@
         document.body.classList.add('is-adjust');
       } else if (actionUuid.endsWith('.overview')) {
         document.body.classList.add('is-overview');
+      } else if (actionUuid.endsWith('.clear')) {
+        document.body.classList.add('is-clear');
       }
       showSettings(action.payload.settings || {});
 
@@ -136,7 +146,8 @@
     }
 
     function saveSettings() {
-      if (document.body.classList.contains('is-overview')) return;   // no settings
+      if (document.body.classList.contains('is-overview')
+          || document.body.classList.contains('is-clear')) return;   // no settings
       const payload = document.body.classList.contains('is-adjust')
         ? { setting: $('setting').value, direction: $('direction').value }
         : { target: $('target').value };

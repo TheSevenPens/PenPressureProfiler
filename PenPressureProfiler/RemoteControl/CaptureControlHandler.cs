@@ -18,7 +18,7 @@ public static class CaptureTargets
 
     public static readonly IReadOnlyList<string> All = [Iaf, Max, Response, TimeSeries];
 
-    /// <summary>For accumulator-setting actions only: the visible iaf / max page
+    /// <summary>For "clear" and the iaf / max-only actions: the visible page
     /// (same as omitting the target).</summary>
     public const string Current = "current";
 }
@@ -169,6 +169,17 @@ public sealed class CaptureControlHandler : IControlHandler
             var page = _surface.CurrentPage;
             if (page is not (CaptureTargets.Iaf or CaptureTargets.Max))
                 return ControlResult.Fail($"\"{action}\" needs the iaf or max page to be showing (the {page} page is).");
+            target = page;
+        }
+
+        // "clear" may also omit the target (or say "current"): it then clears
+        // whichever capture page is showing, like the Delete key, and never
+        // switches pages.
+        if (action == CaptureActions.Clear && target is null or CaptureTargets.Current)
+        {
+            var page = _surface.CurrentPage;
+            if (!CaptureTargets.All.Contains(page))
+                return ControlResult.Fail($"\"clear\" needs a capture page (iaf, max, response or time series) to be showing (the {page} page is).");
             target = page;
         }
 

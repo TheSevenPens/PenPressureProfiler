@@ -73,7 +73,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 | `capture.toggle` | Start capture on the target page if it isn't capturing there, otherwise stop it. |
 | `capture.start`  | Start capture (no-op if already capturing there). |
 | `capture.stop`   | Stop capture (no-op if not capturing). |
-| `clear`          | The page's Clear: accumulator buckets on iaf / max, all captures on response / time series. |
+| `clear`          | The page's Clear: accumulator buckets on iaf / max, all captures on response / time series. **`target` is optional**: omit it (or send `"current"`) to clear whichever capture page is showing, like the Delete key, without switching pages; on any other page (scale, tablet, about, settings) it fails with `ok: false`. With an explicit target it switches to that page first. |
 | `page.show`      | Just switch to the target page (shows the analysis area if another page such as settings is open). |
 | `range.center.increase` / `range.center.decrease` | iaf / max only. **`target` is optional here**: omit it (or send `"current"`) to act on whichever of iaf / max is showing, without switching pages; if neither is showing the command fails (`ok: false`). With an explicit target it switches to that page first, like other commands. Move the accumulator range's center one step (0.5 gf on iaf, 25 gf on max; limits 0–30 / 0–1000 gf), like the Center spinner's arrows. **Keeps the data**: the samples already counted re-sort into the new range, as in the app. |
 | `range.width.increase` / `range.width.decrease` | Same for the width (1 gf on iaf, 50 gf on max; limits 1–30 / 50–1000 gf). **Keeps the data.** |
@@ -81,8 +81,8 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 | `overview.cycle` | iaf / max only; `target` optional, as for center. Show the next range overview chart tab: Zoom strip → Curve → Minimap → Zoom strip, exactly like clicking the tab (saved as `rangeOverviewTab` in settings.json). One setting shared by both pages. Data is untouched. |
 
 Targets: `iaf`, `max`, `response`, `timeseries`. **Every command targets a
-page** (the accumulator-setting commands may instead act on the visible iaf /
-max page, see above). If that page isn't showing, the app switches to it first, then acts,
+page** (`clear` and the iaf / max-only commands may instead act on the visible
+page, see above). If that page isn't showing, the app switches to it first, then acts,
 exactly like pressing the page's button (or the Space / Delete shortcuts). A
 disabled button gives `ok: false`.
 

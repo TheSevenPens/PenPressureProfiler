@@ -255,7 +255,7 @@ public class CaptureControlHandlerTests
 
     [Theory]
     [InlineData("capture.dance", "iaf", "Unknown action")]
-    [InlineData("clear", null, "Missing \"target\"")]
+    [InlineData("capture.toggle", null, "Missing \"target\"")]
     [InlineData("clear", "scale", "Unknown target")]
     public void Rejects_bad_commands_without_touching_the_ui(string action, string? target, string error)
     {
@@ -353,14 +353,51 @@ public class CaptureControlHandlerTests
     }
 
     [Theory]
-    [InlineData(CaptureActions.Clear)]
     [InlineData(CaptureActions.Toggle)]
+    [InlineData(CaptureActions.Start)]
     [InlineData(CaptureActions.ShowPage)]
     public void Other_actions_still_need_a_real_target(string action)
     {
         _s.Page = "iaf";
         Assert.False(Run(action, null).Ok);
         Assert.False(Run(action, "current").Ok);
+    }
+
+    [Theory]
+    [InlineData("iaf", null)]
+    [InlineData("max", "current")]
+    [InlineData("response", null)]
+    [InlineData("timeseries", "Current")]
+    public void Clear_without_target_clears_the_visible_capture_page(string page, string? target)
+    {
+        _s.Page = page;
+        Assert.True(Run(CaptureActions.Clear, target).Ok);
+        Assert.Equal(1, _s.Clears);
+        Assert.Equal(page, _s.Page);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Theory]
+    [InlineData("settings")]
+    [InlineData("scale")]
+    [InlineData("tablet")]
+    public void Clear_without_target_fails_on_other_pages_without_navigating(string page)
+    {
+        _s.Page = page;
+        var r = Run(CaptureActions.Clear, null);
+        Assert.False(r.Ok);
+        Assert.Contains("needs a capture page", r.Error);
+        Assert.Equal(0, _s.Clears);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Clear_with_explicit_target_still_switches_pages()
+    {
+        _s.Page = "settings";
+        Assert.True(Run(CaptureActions.Clear, "response").Ok);
+        Assert.Equal("response", _s.Page);
+        Assert.Equal(1, _s.Clears);
     }
 
     [Theory]
@@ -525,6 +562,13 @@ public class ControlServerTests : IAsyncLifetime
         Assert.True((bool)result["ok"]!);
         Assert.Equal("h1", (string?)result["id"]);
         Assert.True(_surface.IsCapturing("iaf"));
+
+        // clear without a target clears the visible capture page (iaf, after
+        // the command above) and stays there.
+        var clear = await http.PostAsync($"{Base}/api/command", new StringContent("""{"action":"clear"}"""));
+        Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        Assert.Equal(1, _surface.Clears);
+        Assert.Equal("iaf", _surface.Page);
 
         var bad = await http.PostAsync($"{Base}/api/command", new StringContent("""{"action":"clear","target":"nowhere"}"""));
         Assert.Equal(HttpStatusCode.Conflict, bad.StatusCode);
