@@ -160,6 +160,17 @@ public sealed class PenPressureActions
             }
             target = null;   // = the visible iaf / max page (the app checks again)
         }
+        // Clear keys clear whichever capture page is showing (like the Delete
+        // key) and never switch pages: elsewhere they're dimmed and just alert.
+        else if (key.Action == ClearUuid)
+        {
+            if (CurrentCapturePage() is null)
+            {
+                await _sd.ShowAlertAsync(key.Context);
+                return;
+            }
+            target = null;   // = the visible capture page (the app checks again)
+        }
 
         var result = await _app.SendCommandAsync(action, target);
         if (!result.Ok)
@@ -225,6 +236,15 @@ public sealed class PenPressureActions
                     : $"Chart\n{(connected ? "–" : "offline")}";
                 image = page is null ? "key-overview-offline" : "key-overview";
             }
+            else if (key.Action == ClearUuid)
+            {
+                // "Clear" + the visible capture page; dimmed with "–" elsewhere.
+                var page = connected ? CurrentCapturePage() : null;
+                title = page is not null
+                    ? $"Clear\n{Targets[page].Title.Replace('\n', ' ')}"
+                    : $"Clear\n{(connected ? "–" : "offline")}";
+                image = page is null ? "key-clear-offline" : "";
+            }
             else
             {
                 title = connected ? names.Title : names.Short + "\noffline";
@@ -270,6 +290,10 @@ public sealed class PenPressureActions
         bool complete;
         // Overview keys have no settings: they follow the visible IAF / Max page.
         if (key.Action == OverviewUuid) return true;
+        // Clear keys have no page (they clear whichever capture page is
+        // showing). Keys from plugin ≤ 1.5 stored one: report incomplete so
+        // willAppear re-saves the settings without it.
+        if (key.Action == ClearUuid) return t is null;
         if (key.Action != AdjustUuid)
         {
             complete = t is not null && Targets.ContainsKey(t);
@@ -303,8 +327,17 @@ public sealed class PenPressureActions
     {
         AdjustUuid   => new JsonObject { ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" },
         OverviewUuid => new JsonObject(),
+        ClearUuid    => new JsonObject(),
         _            => new JsonObject { ["target"] = key.Target },
     };
+
+    /// <summary>The visible capture page (iaf / max / response / timeseries),
+    /// or null on any other page.</summary>
+    private string? CurrentCapturePage()
+    {
+        var page = (_app.State?["page"] as JsonValue)?.ToString();
+        return page is not null && Targets.ContainsKey(page) ? page : null;
+    }
 
     /// <summary>"iaf" / "max" when that page is showing in the app, else null.</summary>
     private string? CurrentAccumPage()
