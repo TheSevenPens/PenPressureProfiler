@@ -53,7 +53,8 @@ public partial class MainWindow : ICaptureSurface
     void ICaptureSurface.ShowPage(string target)
     {
         var i = Array.IndexOf(PivotPageNames, target);
-        if (i >= 0 && i < PivotModes.Length) pivot_nav.SelectedIndex = i;
+        // Capture pages, plus scale / tablet for page.next / page.previous.
+        if (i >= 0 && i <= TabletPageIndex) pivot_nav.SelectedIndex = i;
     }
 
     // Same buttons and enabled check as the Space / Delete hotkeys.
@@ -71,12 +72,17 @@ public partial class MainWindow : ICaptureSurface
         if (t is not { } at) return null;
         var (min, max, bucket) = _accumulatorController.GetConfig(at);
         var (center, width) = _accumRange[at];
-        return new AccumulatorConfig(center, width, min, max, bucket);
+        var spec = AccumRange.For(at);
+        var buckets = (at == AccumTarget.MaxPressure ? AccumulatorController.MaxPressureBucketWidths
+                                                     : AccumulatorController.IafBucketWidths).Order().ToArray();
+        return new AccumulatorConfig(center, width, min, max, bucket,
+            new AccumulatorLimits(spec.CenterMin, spec.CenterMax, spec.WidthMin, spec.WidthMax, buckets));
     }
 
-    /// <summary>Same paths as the UI: one spinner step on Center / Width (→
-    /// ApplyAccumulatorConfig; the data is kept, the range is a view of it),
-    /// or selecting the neighbouring item in the bucket picker (data kept).</summary>
+    /// <summary>Same paths as the UI: |direction| spinner steps on Center / Width,
+    /// set as one value (→ ApplyAccumulatorConfig once; the data is kept, the
+    /// range is a view of it), or selecting the item |direction| places away in
+    /// the bucket picker (data kept). Stops at the ends.</summary>
     string? ICaptureSurface.AdjustAccumulator(AccumulatorSetting setting, int direction)
     {
         if (_viewMode != "Accumulator" || !page_analysis.IsVisible)
@@ -99,8 +105,8 @@ public partial class MainWindow : ICaptureSurface
                 // Picker items are bucket-width labels, smallest first.
                 var labels = (seg_accum_bucket.ItemsSource as IEnumerable<string>)?.ToList() ?? [];
                 int i = labels.IndexOf(seg_accum_bucket.SelectedItem as string ?? "");
-                int next = i + Math.Sign(direction);
-                if (i < 0 || next < 0 || next >= labels.Count)
+                int next = Math.Clamp(i + direction, 0, Math.Max(0, labels.Count - 1));
+                if (i < 0 || next == i)
                     return $"Bucket size can't go {(direction > 0 ? "larger" : "smaller")}.";
                 seg_accum_bucket.SelectedItem = labels[next];   // → seg_accum_bucket_Changed
                 return null;
@@ -108,6 +114,34 @@ public partial class MainWindow : ICaptureSurface
             default:
                 return "Unknown setting.";
         }
+    }
+
+    private ScaleHealthState CurrentScaleHealth()
+        => ScaleHealth.Evaluate(_scaleManager.IsReading, _scaleManager.HasError, _lastScaleReadingUtc, DateTime.UtcNow);
+
+    string ICaptureSurface.ScaleStatus => CurrentScaleHealth() switch
+    {
+        ScaleHealthState.Live   => "live",
+        ScaleHealthState.NoData => "nodata",
+        _                       => "off",
+    };
+
+    /// <summary>Through the Center spinner, like typing the value (→
+    /// ApplyAccumulatorConfig; data kept). Only while the scale is live.</summary>
+    string? ICaptureSurface.CenterOnScaleReading()
+    {
+        if (_viewMode != "Accumulator" || !page_analysis.IsVisible)
+            return "Not on an accumulator page (iaf / max).";
+        if (!num_accum_center.IsEffectivelyEnabled)
+            return "The center control is unavailable right now.";
+        switch (CurrentScaleHealth())
+        {
+            case ScaleHealthState.Off:    return "The scale isn't reading.";
+            case ScaleHealthState.NoData: return "The scale is reading, but no data is arriving.";
+        }
+        var center = AccumRange.CenterOnReading(AccumRange.For(_accumulatorController.Target), _physicalPressure);
+        num_accum_center.Value = (decimal)center;   // → ValueChanged → apply (no-op if unchanged)
+        return null;
     }
 
     string ICaptureSurface.RangeOverviewTab => chart_range_overview.Variant.ToName();

@@ -41,16 +41,51 @@ public static class CaptureActions
     public const string BucketUp       = "bucket.increase";
     public const string BucketDown     = "bucket.decrease";
 
+    // Set the center to the scale's current reading (iaf / max; only while the
+    // scale is live, i.e. reading and receiving data).
+    public const string CenterToReading = "range.center.toReading";
+
     // Range overview chart (iaf / max): next tab, Zoom strip → Curve → Minimap → …
     public const string OverviewCycle  = "overview.cycle";
 
+    // Next / previous main navigation tab (iaf → max → response → timeseries →
+    // scale → tablet → iaf), from whichever page is showing. No target.
+    public const string PageNext     = "page.next";
+    public const string PagePrevious = "page.previous";
+
     public static readonly IReadOnlyList<string> All =
-        [Toggle, Start, Stop, Clear, ShowPage, CenterUp, CenterDown, WidthUp, WidthDown, BucketUp, BucketDown, OverviewCycle];
+        [Toggle, Start, Stop, Clear, ShowPage, CenterUp, CenterDown, WidthUp, WidthDown, BucketUp, BucketDown, OverviewCycle,
+         PageNext, PagePrevious, CenterToReading];
+
+    /// <summary>Actions that take a "steps" count (&gt; 1 is refused on the others).</summary>
+    public static bool TakesSteps(string action)
+        => AccumulatorAdjustment(action) is not null || action is PageNext or PagePrevious;
+
+    /// <summary>The main navigation tabs page.next / page.previous cycle
+    /// through, in the app's order. About and settings (after tablet in the
+    /// strip) are left out.</summary>
+    public static readonly IReadOnlyList<string> NavPages =
+        [CaptureTargets.Iaf, CaptureTargets.Max, CaptureTargets.Response, CaptureTargets.TimeSeries, "scale", "tablet"];
+
+    /// <summary>The tab <paramref name="delta"/> tabs away from
+    /// <paramref name="currentPage"/> in <see cref="NavPages"/> order, wrapping
+    /// around. From another page (about, settings, which come after tablet in
+    /// the app's navigation) +1 is iaf and −1 is tablet.</summary>
+    public static string StepPage(string currentPage, int delta)
+    {
+        var pages = NavPages;
+        int n = pages.Count;
+        int i = -1;
+        for (int k = 0; k < n; k++) if (pages[k] == currentPage) i = k;
+        // Off the cycled tabs, stand "between" tablet and iaf.
+        int next = i >= 0 ? i + delta : (delta > 0 ? delta - 1 : n + delta);
+        return pages[((next % n) + n) % n];
+    }
 
     /// <summary>Actions that only make sense on iaf / max and may omit the
     /// target (= the visible iaf / max page).</summary>
     public static bool IsAccumulatorPageAction(string action)
-        => AccumulatorAdjustment(action) is not null || action == OverviewCycle;
+        => AccumulatorAdjustment(action) is not null || action is OverviewCycle or CenterToReading;
 
     /// <summary>For an accumulator-setting action: which setting and which way.</summary>
     public static (AccumulatorSetting Setting, int Direction)? AccumulatorAdjustment(string action) => action switch
@@ -68,8 +103,15 @@ public static class CaptureActions
 public enum AccumulatorSetting { Center, Width, BucketSize }
 
 /// <summary>An accumulator page's range as set (center, width), the resulting
-/// min / max (cut off at 0 gf) and the bucket size, all in gf.</summary>
-public sealed record AccumulatorConfig(double Center, double Width, double Min, double Max, double Bucket);
+/// min / max (cut off at 0 gf) and the bucket size, all in gf, plus the
+/// controls' limits when known.</summary>
+public sealed record AccumulatorConfig(double Center, double Width, double Min, double Max, double Bucket,
+                                       AccumulatorLimits? Limits = null);
+
+/// <summary>What the center / width spinners and the bucket picker allow on one
+/// accumulator page (gf). <see cref="Buckets"/> is smallest first.</summary>
+public sealed record AccumulatorLimits(double CenterMin, double CenterMax, double WidthMin, double WidthMax,
+                                       IReadOnlyList<double> Buckets);
 
 /// <summary>
 /// What the handler needs from the window. All members are called on the UI
@@ -86,7 +128,8 @@ public interface ICaptureSurface
 
     bool IsCapturing(string target);
 
-    /// <summary>Navigates to a capture page.</summary>
+    /// <summary>Navigates to a page: a capture page, or "scale" / "tablet"
+    /// (page.next / page.previous). Unknown names are ignored.</summary>
     void ShowPage(string target);
 
     /// <summary>Presses the visible page's Start/Stop button, exactly as the
@@ -101,10 +144,23 @@ public interface ICaptureSurface
     /// null for other targets. Each page keeps its own.</summary>
     AccumulatorConfig? GetAccumulatorConfig(string target);
 
-    /// <summary>Moves one accumulator setting of the visible page by one UI step
-    /// (<paramref name="direction"/> = +1 / -1), through the same path as the
-    /// UI controls. Returns an error message, or null on success.</summary>
-    string? AdjustAccumulator(AccumulatorSetting setting, int direction);
+    /// <summary>Moves one accumulator setting of the visible page by
+    /// |<paramref name="steps"/>| UI steps (sign = direction), through the same
+    /// path as the UI controls and as a single change. Stops at the limit; only
+    /// a setting already at its limit is an error. Returns an error message, or
+    /// null on success.</summary>
+    string? AdjustAccumulator(AccumulatorSetting setting, int steps);
+
+    /// <summary>Sets the visible accumulator page's center to the scale's
+    /// current reading (clamped to the limits, through the Center spinner like
+    /// the UI). Only while the scale is live: reading, no error, and a reading
+    /// within <see cref="Model.ScaleHealth.DataTimeout"/> (the green dot).
+    /// Returns an error message, or null on success.</summary>
+    string? CenterOnScaleReading();
+
+    /// <summary>The scale connection, as the navigation's dot shows it: "live",
+    /// "nodata" (reading, but nothing arriving) or "off".</summary>
+    string ScaleStatus { get; }
 
     /// <summary>The iaf / max range overview tab: "zoom", "curve" or "minimap".
     /// One setting, shared by both pages.</summary>
@@ -158,9 +214,26 @@ public sealed class CaptureControlHandler : IControlHandler
         if (!CaptureActions.All.Contains(action))
             return ControlResult.Fail($"Unknown action \"{action}\". Expected one of: {string.Join(", ", CaptureActions.All)}.");
 
+        if (command.Steps < 1)
+            return ControlResult.Fail("\"steps\" must be at least 1.");
+        if (command.Steps > 1 && !CaptureActions.TakesSteps(action))
+            return ControlResult.Fail($"\"{action}\" doesn't take \"steps\".");
+
         var adjust = CaptureActions.AccumulatorAdjustment(action);
         bool accumPageOnly = CaptureActions.IsAccumulatorPageAction(action);
         var target = command.Target?.ToLowerInvariant();
+
+        // Next / previous page: relative to whichever page is showing; no target.
+        if (action is CaptureActions.PageNext or CaptureActions.PagePrevious)
+        {
+            if (target is not (null or CaptureTargets.Current))
+                return ControlResult.Fail($"\"{action}\" takes no target (it moves from the page that is showing).");
+            int delta = action == CaptureActions.PageNext ? command.Steps : -command.Steps;
+            var to = CaptureActions.StepPage(_surface.CurrentPage, delta);
+            if (_surface.CurrentPage != to) _surface.ShowPage(to);
+            return _surface.CurrentPage == to ? ControlResult.Success
+                : ControlResult.Fail($"Couldn't switch to the {to} page.");
+        }
 
         // Accumulator settings / overview may omit the target (or say "current"):
         // they then act on whichever of iaf / max is showing, and never switch pages.
@@ -202,8 +275,12 @@ public sealed class CaptureControlHandler : IControlHandler
         if (action == CaptureActions.ShowPage) return ControlResult.Success;   // navigation above is the whole job
 
         if (adjust is { } a)
-            return _surface.AdjustAccumulator(a.Setting, a.Direction) is { } error
+            return _surface.AdjustAccumulator(a.Setting, a.Direction * command.Steps) is { } error
                 ? ControlResult.Fail(error) : ControlResult.Success;
+
+        if (action == CaptureActions.CenterToReading)
+            return _surface.CenterOnScaleReading() is { } readingError
+                ? ControlResult.Fail(readingError) : ControlResult.Success;
 
         if (action == CaptureActions.OverviewCycle)
             return _surface.CycleRangeOverview() is { } cycleError
@@ -229,8 +306,10 @@ public sealed class CaptureControlHandler : IControlHandler
     }
 
     /// <summary>{"page": "...", "capturing": {"iaf": bool, ...},
-    /// "accumulator": {"iaf": {"center","width","min","max","bucket"}, "max": {...}},
-    /// "overview": "zoom" | "curve" | "minimap", "minCount": 0–20}. Call on the UI thread.</summary>
+    /// "accumulator": {"iaf": {"center","width","min","max","bucket",
+    ///   "limits": {"centerMin","centerMax","widthMin","widthMax","buckets": [..]}}, "max": {...}},
+    /// "overview": "zoom" | "curve" | "minimap", "minCount": 0–20,
+    /// "scale": "live" | "nodata" | "off"}. Call on the UI thread.</summary>
     public JsonObject BuildState()
     {
         var capturing = new JsonObject();
@@ -239,11 +318,21 @@ public sealed class CaptureControlHandler : IControlHandler
         {
             capturing[t] = _surface.IsCapturing(t);
             if (_surface.GetAccumulatorConfig(t) is { } c)
-                accumulator[t] = new JsonObject
+            {
+                var entry = new JsonObject
                 {
                     ["center"] = c.Center, ["width"] = c.Width,
                     ["min"] = c.Min, ["max"] = c.Max, ["bucket"] = c.Bucket,
                 };
+                if (c.Limits is { } l)
+                    entry["limits"] = new JsonObject
+                    {
+                        ["centerMin"] = l.CenterMin, ["centerMax"] = l.CenterMax,
+                        ["widthMin"] = l.WidthMin, ["widthMax"] = l.WidthMax,
+                        ["buckets"] = new JsonArray(l.Buckets.Select(b => (JsonNode?)JsonValue.Create(b)).ToArray()),
+                    };
+                accumulator[t] = entry;
+            }
         }
         return new JsonObject
         {
@@ -252,6 +341,7 @@ public sealed class CaptureControlHandler : IControlHandler
             ["accumulator"] = accumulator,
             ["overview"] = _surface.RangeOverviewTab,
             ["minCount"] = _surface.AccumulatorMinCount,
+            ["scale"] = _surface.ScaleStatus,
         };
     }
 }

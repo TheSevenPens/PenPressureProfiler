@@ -801,6 +801,7 @@ public partial class MainWindow : Window
                                          _lastScaleReadingUtc, DateTime.UtcNow);
         if (state == _shownScaleHealth) return;
         _shownScaleHealth = state;
+        RaiseRemoteStateChanged();   // state.scale
 
         scale_health_dot.Fill = state switch
         {
