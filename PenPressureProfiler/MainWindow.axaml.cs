@@ -1491,10 +1491,10 @@ public partial class MainWindow : Window
     [
         ("Space",              "Start / stop capture (iaf, max, response, time series)"),
         ("Delete / Backspace", "Clear: accumulator buckets on iaf / max; all captures on response / time series"),
-        ("Enter",              "Record the live scale reading into READINGS (IAF on iaf, Max on max)"),
-        ("N",                  "New pen: the next reading starts a new READINGS row (iaf / max)"),
-        ("T",                  "Drift-correct the last READINGS reading: subtract the live scale reading, once (iaf / max)"),
-        ("Ctrl+Z",             "Undo the last READINGS reading or drift correction (iaf / max)"),
+        ("Enter",              "Record the live scale reading into the current reading card (IAF on iaf, Max on max)"),
+        ("N",                  "New reading card: an empty card at the bottom, made current (iaf / max)"),
+        ("T",                  "Drift-correct the last recorded reading: subtract the live scale reading, once (iaf / max)"),
+        ("Ctrl+Z",             "Undo the last drift correction, reading or new card (iaf / max)"),
     ];
 
     /// <summary>Fills the Settings page's keyboard-shortcut table from CaptureHotkeys.</summary>

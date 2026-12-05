@@ -328,38 +328,46 @@ for red-green colour-blind readers.)
 
 ### Readings (right of the BUCKETS table)
 
-The **READINGS** table keeps a running list of per-pen results, one row per pen
-with its **IAF (gf)** and **Max (gf)**. It is saved automatically
-(`%LOCALAPPDATA%\PenPressureProfiler\readings.json`) and survives restarts.
+**READINGS** is a column of **reading cards**, one per pen. Each card shows the
+pen's **ID** — your own inventory number, e.g. `HUP.0002` (`—` until you enter
+one) — over its **IAF (gf)** and **Max (gf)**. The cards are saved
+automatically (`%LOCALAPPDATA%\PenPressureProfiler\readings.json`) and survive
+restarts.
 
-- **Record** (or **Enter**) stores the scale's live reading: as **IAF** on the
-  iaf page (rounded to 0.01 gf), as **Max** on the max page (rounded to 0.1 gf).
-  It only records while the scale is live (reading, no error, a reading in the
-  last second); otherwise it shows *Scale not live — not recorded*.
-- Readings pair up into rows, IAF first: a reading goes in the current row
-  (marked **▸**) unless that row already has that value, or (for IAF) already
-  has a Max — then it starts a new row. The cell just recorded flashes briefly.
-- **New pen** (or **N**) finishes the current row, so the next reading starts a
-  new one. A new row takes its name from the **Pen** field on the tablet page;
-  **double-click** a Pen cell to rename it (Enter keeps, Esc cancels).
+- **New card** (or **N**) adds an empty card at the bottom and makes it the
+  **current** card (accent border). Click any card to make it current.
+- **Record** (or **Enter**) stores the scale's live reading in the current
+  card: as **IAF** on the iaf page (rounded to 0.01 gf), as **Max** on the max
+  page (rounded to 0.1 gf). With no cards yet, it makes one first. A value
+  already on the card is never overwritten: you get *IAF already recorded on
+  this card — press N for a new card*. It only records while the scale is live
+  (reading, no error, a reading in the last second); otherwise it shows
+  *Scale not live — not recorded*. The value just recorded flashes briefly.
+- **Double-click the ID** to edit it (Enter keeps, Esc cancels), on any card,
+  with or without readings.
 - **Drift-correct** (or **T**) fixes scale drift: after lifting the pen, if the
   scale doesn't read 0, it subtracts the live scale reading from the **last
   recorded** reading (e.g. 10.60 − 3.10 = 7.50). Corrected values show in teal
   with a trailing `*`, and the tooltip shows the sum. Each reading can be
   corrected **once**: trying again shows *Already drift-corrected*. The result
   isn't clamped, so a correction bigger than the reading gives a negative value.
-- **Undo** (or **Ctrl+Z**) reverts the last change: a drift correction (back to
-  the recorded value, correctable again), else the last reading (this session only).
-- **Copy** puts the table on the clipboard as Markdown, with `—` for empty slots;
-  corrected values keep their `*`, explained in a line under the table.
-- **Clear all…** deletes every reading after you confirm.
+- **Undo** (or **Ctrl+Z**) reverts the last change, newest first: a drift
+  correction (back to the recorded value, correctable again), a recorded value,
+  or a new card (removing it). This session only; ID edits aren't undone.
+- **Copy** puts the cards on the clipboard as a Markdown table (`# | ID | IAF |
+  Max`), with `—` for empty values; corrected values keep their `*`, explained
+  in a line under the table.
+- **Clear all…** deletes every card after you confirm.
+
+A readings file from the earlier table version is converted on load: each row
+becomes a card with its values and an empty ID.
 
 The keys work on the iaf and max pages only, not while typing in a field (the
 same rules as **Space** / **Delete**); they're listed on the Settings page.
 
 ### Range overview (right of the table)
 
-To the right of the BUCKETS and READINGS tables is a live **range overview**: where your
+To the right of the BUCKETS table and the READINGS cards is a live **range overview**: where your
 focus range sits on the full force scale (0–30 gf for IAF, 0–1000 gf for Max,
 wider if the range goes past it), and how **% at-or-over** runs through it.
 Pick one of three drawings with the tabs above it; the app remembers your

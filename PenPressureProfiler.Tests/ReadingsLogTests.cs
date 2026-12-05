@@ -2,270 +2,276 @@ namespace PenPressureProfiler.Tests;
 
 public class ReadingsLogTests
 {
-    // Rows as "index|pen|iaf|max", "-" for an empty slot.
+    // Cards as "index|id|iaf|max", "-" for an empty slot; values as shown (corrected).
     private static string[] Snap(ReadingsLog log)
-        => log.Rows.Select(r => $"{r.Index}|{r.Pen}|{S(r.Iaf)}|{S(r.Max)}").ToArray();
+        => log.Cards.Select(c => $"{c.Index}|{c.Id}|{S(c.Value(ReadingKind.Iaf))}|{S(c.Value(ReadingKind.Max))}").ToArray();
     private static string S(double? v) => v is { } d ? d.ToString(System.Globalization.CultureInfo.InvariantCulture) : "-";
 
+    private static string TempPath() => Path.Combine(Path.GetTempPath(), $"readings-{Guid.NewGuid():N}.json");
+
     [Fact]
-    public void Iaf_then_Max_pair_into_one_row()
+    public void NewCard_adds_an_empty_current_card_at_the_end()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1.254, "Pro Pen 3");
-        log.Record(ReadingKind.Max, 412.04, "ignored");
-        Assert.Equal(new[] { "1|Pro Pen 3|1.25|412" }, Snap(log));
+        var a = log.NewCard();
+        var b = log.NewCard();
+        Assert.Equal(new[] { "1||-|-", "2||-|-" }, Snap(log));
+        Assert.Same(b, log.Current);
+        Assert.Equal(2, b.Index);
+        Assert.NotSame(a, b);
     }
 
     [Fact]
-    public void Iaf_Iaf_makes_two_rows()
+    public void Record_fills_the_current_cards_slots()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1.0, "A");
-        log.Record(ReadingKind.Iaf, 2.0, "B");
-        Assert.Equal(new[] { "1|A|1|-", "2|B|2|-" }, Snap(log));
+        log.NewCard();
+        Assert.Equal(RecordResult.Recorded, log.Record(ReadingKind.Iaf, 1.254));
+        Assert.Equal(RecordResult.Recorded, log.Record(ReadingKind.Max, 412.04));
+        Assert.Equal(new[] { "1||1.25|412" }, Snap(log));
     }
 
     [Fact]
-    public void Max_Max_makes_two_rows()
+    public void Max_can_come_before_Iaf_on_the_same_card()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Max, 300, "A");
-        log.Record(ReadingKind.Max, 310, "A");
-        Assert.Equal(new[] { "1|A|-|300", "2|A|-|310" }, Snap(log));
+        log.NewCard();
+        log.Record(ReadingKind.Max, 300);
+        log.Record(ReadingKind.Iaf, 1.5);
+        Assert.Equal(new[] { "1||1.5|300" }, Snap(log));
     }
 
     [Fact]
-    public void Max_then_Iaf_starts_a_new_row()
+    public void Record_into_a_filled_slot_is_refused_and_changes_nothing()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Max, 300, "A");
-        log.Record(ReadingKind.Iaf, 1.5, "B");
-        Assert.Equal(new[] { "1|A|-|300", "2|B|1.5|-" }, Snap(log));
+        log.NewCard();
+        log.Record(ReadingKind.Iaf, 1.5);
+        Assert.Equal(RecordResult.SlotFilled, log.Record(ReadingKind.Iaf, 2.5));
+        Assert.Equal(new[] { "1||1.5|-" }, Snap(log));
+        log.Undo();                              // the refused record left no undo entry
+        Assert.Equal(new[] { "1||-|-" }, Snap(log));
     }
 
     [Fact]
-    public void NewPen_then_Max_starts_a_new_row()
+    public void Record_with_no_cards_creates_one_and_undo_removes_it_again()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1.5, "A");
-        Assert.True(log.NewPen());
-        log.Record(ReadingKind.Max, 300, "B");
-        Assert.Equal(new[] { "1|A|1.5|-", "2|B|-|300" }, Snap(log));
+        log.Record(ReadingKind.Iaf, 1.5);
+        Assert.Equal(new[] { "1||1.5|-" }, Snap(log));
+        Assert.Same(log.Cards[0], log.Current);
+
+        Assert.Equal(ReadingsLog.UndoneKind.Value, log.Undo());
+        Assert.Empty(log.Cards);
+        Assert.Null(log.Current);
     }
 
     [Fact]
-    public void NewPen_is_a_noop_without_a_row_or_on_a_closed_row()
+    public void Select_makes_another_card_current()
     {
         var log = new ReadingsLog();
-        Assert.False(log.NewPen());
-        log.Record(ReadingKind.Iaf, 1, "A");
-        Assert.True(log.NewPen());
-        Assert.False(log.NewPen());
-        Assert.Single(log.Rows);
+        log.NewCard();
+        log.NewCard();
+        Assert.True(log.Select(1));
+        log.Record(ReadingKind.Max, 300);
+        Assert.Equal(new[] { "1||-|300", "2||-|-" }, Snap(log));
+        Assert.False(log.Select(3));
+        Assert.Same(log.Cards[0], log.Current);
     }
 
     [Fact]
-    public void Undo_removes_the_last_value_and_an_emptied_row()
+    public void Undo_order_is_correction_then_value_then_card()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1.5, "A");
-        log.Record(ReadingKind.Max, 300, "A");
-        log.Record(ReadingKind.Iaf, 2.5, "B");
+        log.NewCard();
+        log.Record(ReadingKind.Iaf, 10.6);
+        log.DriftCorrect(3.1);
 
-        var u = log.Undo();
-        Assert.Equal(ReadingKind.Iaf, u!.Value.Kind);
-        Assert.Equal(new[] { "1|A|1.5|300" }, Snap(log));
-
-        log.Undo();
-        Assert.Equal(new[] { "1|A|1.5|-" }, Snap(log));
-        // The row is current and open again: a Max pairs with it.
-        log.Record(ReadingKind.Max, 280, "x");
-        Assert.Equal(new[] { "1|A|1.5|280" }, Snap(log));
-
-        log.Undo(); log.Undo();
-        Assert.Empty(log.Rows);
+        Assert.Equal(ReadingsLog.UndoneKind.Correction, log.Undo());
+        Assert.Equal(new[] { "1||10.6|-" }, Snap(log));
+        Assert.Equal(ReadingsLog.UndoneKind.Value, log.Undo());
+        Assert.Equal(new[] { "1||-|-" }, Snap(log));
+        Assert.Equal(ReadingsLog.UndoneKind.Card, log.Undo());
+        Assert.Empty(log.Cards);
         Assert.Null(log.Undo());
         Assert.False(log.CanUndo);
     }
 
     [Fact]
-    public void Undo_keeps_a_row_closed_by_NewPen()
+    public void Undoing_a_new_card_goes_back_to_the_previous_current_card()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1.5, "A");
-        log.NewPen();
-        log.Record(ReadingKind.Max, 300, "B");
+        log.NewCard();
+        log.NewCard();
+        log.NewCard();
+        log.Select(1);
+        log.NewCard();                            // card 4, current
         log.Undo();
-        Assert.Single(log.Rows);
-        Assert.True(log.Current!.Closed);
-        log.Record(ReadingKind.Max, 310, "C");
-        Assert.Equal(new[] { "1|A|1.5|-", "2|C|-|310" }, Snap(log));
+        Assert.Equal(3, log.Cards.Count);
+        Assert.Same(log.Cards[0], log.Current);
     }
 
     [Fact]
-    public void Clear_empties_rows_and_undo()
+    public void Undoing_a_value_makes_its_card_current()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1, "A");
+        log.NewCard();
+        log.Record(ReadingKind.Iaf, 1);
+        log.NewCard();
+        log.Select(2);
+        log.Undo();                               // removes card 2 (creation)
+        log.Undo();                               // removes the IAF on card 1
+        Assert.Same(log.Cards[0], log.Current);
+        Assert.Equal(new[] { "1||-|-" }, Snap(log));
+    }
+
+    [Fact]
+    public void Clear_empties_cards_and_undo()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 1);
         log.Clear();
-        Assert.Empty(log.Rows);
+        Assert.Empty(log.Cards);
+        Assert.Null(log.Current);
         Assert.False(log.CanUndo);
     }
 
     [Fact]
-    public void Markdown_has_header_alignment_and_dashes_for_empty_slots()
+    public void SetId_sets_a_cards_inventory_id()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1.25, "Pro Pen 3");
-        log.Record(ReadingKind.Max, 412, "");
-        log.Record(ReadingKind.Max, 98.76, "Pen|X");
-        Assert.Equal(
-            "| # | Pen | IAF (gf) | Max (gf) |\n" +
-            "|---|---|--:|--:|\n" +
-            "| 1 | Pro Pen 3 | 1.25 | 412.0 |\n" +
-            "| 2 | Pen\\|X | — | 98.8 |\n",
-            log.ToMarkdown());
-    }
-
-    [Fact]
-    public void SetPen_renames_a_row()
-    {
-        var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1, "A");
-        Assert.True(log.SetPen(1, "  B "));
-        Assert.False(log.SetPen(2, "C"));
-        Assert.Equal("B", log.Rows[0].Pen);
-    }
-
-    [Fact]
-    public void Save_and_Load_round_trip()
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"readings-{Guid.NewGuid():N}.json");
-        try
-        {
-            var log = new ReadingsLog();
-            log.Record(ReadingKind.Iaf, 1.25, "A");
-            log.Record(ReadingKind.Max, 400, "A");
-            log.Record(ReadingKind.Iaf, 2, "B");
-            log.NewPen();
-            log.Save(path);
-
-            var back = ReadingsLog.Load(path);
-            Assert.Equal(Snap(log), Snap(back));
-            Assert.True(back.Current!.Closed);
-            Assert.False(back.CanUndo);
-        }
-        finally { File.Delete(path); }
+        log.NewCard();
+        Assert.True(log.SetId(1, "  HUP.0002 "));
+        Assert.False(log.SetId(2, "X"));
+        Assert.Equal("HUP.0002", log.Cards[0].Id);
     }
 
     [Fact]
     public void DriftCorrect_subtracts_once_from_the_last_reading()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 10.6, "A");
+        log.Record(ReadingKind.Iaf, 10.6);
         Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(3.1));
 
-        var row = log.Rows[0];
-        Assert.Equal(10.6, row.Iaf);              // as recorded
-        Assert.Equal(3.1, row.IafOffset);
-        Assert.Equal(7.5, row.Value(ReadingKind.Iaf));
-        Assert.True(row.IsCorrected(ReadingKind.Iaf));
-        Assert.Equal("Drift-corrected: 10.60 − 3.10 = 7.50", ReadingsLog.CorrectionNote(row, ReadingKind.Iaf));
+        var card = log.Cards[0];
+        Assert.Equal(10.6, card.Iaf);             // as recorded
+        Assert.Equal(3.1, card.IafOffset);
+        Assert.Equal(7.5, card.Value(ReadingKind.Iaf));
+        Assert.Equal("Drift-corrected: 10.60 − 3.10 = 7.50", ReadingsLog.CorrectionNote(card, ReadingKind.Iaf));
 
-        // A second correction is refused and changes nothing.
         Assert.Equal(DriftCorrectResult.AlreadyCorrected, log.DriftCorrect(1.0));
-        Assert.Equal(7.5, row.Value(ReadingKind.Iaf));
+        Assert.Equal(7.5, card.Value(ReadingKind.Iaf));
     }
 
     [Fact]
-    public void DriftCorrect_applies_to_the_most_recent_reading_and_rounds_by_kind()
+    public void DriftCorrect_still_targets_the_last_value_after_a_new_card()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 1.5, "A");
-        log.Record(ReadingKind.Max, 412.3, "A");
-        log.DriftCorrect(2.04);                   // Max: offset to 0.1 gf
-        var row = log.Rows[0];
-        Assert.False(row.IsCorrected(ReadingKind.Iaf));
-        Assert.Equal(2.0, row.MaxOffset);
-        Assert.Equal(410.3, row.Value(ReadingKind.Max));
+        log.Record(ReadingKind.Max, 412.3);
+        log.NewCard();
+        Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(2.04));   // Max: offset to 0.1 gf
+        Assert.Equal(2.0, log.Cards[0].MaxOffset);
+        Assert.Equal(410.3, log.Cards[0].Value(ReadingKind.Max));
     }
 
     [Fact]
     public void DriftCorrect_with_nothing_recorded_and_negative_results()
     {
         var log = new ReadingsLog();
+        log.NewCard();
         Assert.Equal(DriftCorrectResult.NothingToCorrect, log.DriftCorrect(1));
-        log.Record(ReadingKind.Iaf, 1.0, "A");
+        log.Record(ReadingKind.Iaf, 1.0);
         log.DriftCorrect(3.1);                    // not clamped
-        Assert.Equal(-2.1, log.Rows[0].Value(ReadingKind.Iaf));
-    }
-
-    [Fact]
-    public void Undo_reverts_a_correction_then_removes_the_reading()
-    {
-        var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 10.6, "A");
-        log.DriftCorrect(3.1);
-
-        var u = log.Undo();
-        Assert.True(u!.Value.WasCorrection);
-        Assert.Equal("1|A|10.6|-", Snap(log)[0]);
-        Assert.False(log.Rows[0].IsCorrected(ReadingKind.Iaf));
-        Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(0.5));   // correctable again
-        Assert.Equal(10.1, log.Rows[0].Value(ReadingKind.Iaf));
-
-        log.Undo(); log.Undo();
-        Assert.Empty(log.Rows);
+        Assert.Equal(-2.1, log.Cards[0].Value(ReadingKind.Iaf));
     }
 
     [Fact]
     public void After_undoing_a_later_reading_the_corrected_one_stays_corrected()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 10.6, "A");
+        log.Record(ReadingKind.Iaf, 10.6);
         log.DriftCorrect(3.1);
-        log.Record(ReadingKind.Max, 300, "A");
-        log.Undo();                                // removes the Max
+        log.Record(ReadingKind.Max, 300);
+        log.Undo();
         Assert.Equal(DriftCorrectResult.AlreadyCorrected, log.DriftCorrect(1));
     }
 
     [Fact]
-    public void Markdown_marks_corrected_values_and_adds_a_footnote()
+    public void Markdown_lists_cards_with_ids_dashes_and_the_correction_footnote()
     {
         var log = new ReadingsLog();
-        log.Record(ReadingKind.Iaf, 10.6, "A");
+        log.NewCard();
+        log.SetId(1, "HUP.0002");
+        log.Record(ReadingKind.Iaf, 10.6);
         log.DriftCorrect(3.1);
-        log.Record(ReadingKind.Max, 400, "A");
+        log.Record(ReadingKind.Max, 400);
+        log.NewCard();
+        log.Record(ReadingKind.Max, 98.76);
         Assert.Equal(
-            "| # | Pen | IAF (gf) | Max (gf) |\n" +
+            "| # | ID | IAF (gf) | Max (gf) |\n" +
             "|---|---|--:|--:|\n" +
-            "| 1 | A | 7.50* | 400.0 |\n" +
+            "| 1 | HUP.0002 | 7.50* | 400.0 |\n" +
+            "| 2 | — | — | 98.8 |\n" +
             "\n" +
             "* drift-corrected: scale reading after lifting the pen was subtracted.\n",
             log.ToMarkdown());
     }
 
     [Fact]
-    public void Corrections_survive_save_and_load_and_old_files_still_load()
+    public void Markdown_without_corrections_has_no_footnote()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"readings-{Guid.NewGuid():N}.json");
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 1.25);
+        Assert.Equal(
+            "| # | ID | IAF (gf) | Max (gf) |\n" +
+            "|---|---|--:|--:|\n" +
+            "| 1 | — | 1.25 | — |\n",
+            log.ToMarkdown());
+    }
+
+    [Fact]
+    public void Save_and_Load_round_trip_with_current_card_and_corrections()
+    {
+        var path = TempPath();
         try
         {
             var log = new ReadingsLog();
-            log.Record(ReadingKind.Iaf, 10.6, "A");
+            log.NewCard();
+            log.SetId(1, "HUP.0002");
+            log.Record(ReadingKind.Iaf, 10.6);
             log.DriftCorrect(3.1);
+            log.NewCard();
+            log.NewCard();
+            log.Select(2);
             log.Save(path);
 
             var back = ReadingsLog.Load(path);
-            Assert.Equal(10.6, back.Rows[0].Iaf);
-            Assert.Equal(3.1, back.Rows[0].IafOffset);
-            Assert.Equal(7.5, back.Rows[0].Value(ReadingKind.Iaf));
+            Assert.Equal(Snap(log), Snap(back));
+            Assert.Equal("HUP.0002", back.Cards[0].Id);
+            Assert.Equal(10.6, back.Cards[0].Iaf);
+            Assert.Equal(3.1, back.Cards[0].IafOffset);
+            Assert.Same(back.Cards[1], back.Current);
+            Assert.False(back.CanUndo);
+        }
+        finally { File.Delete(path); }
+    }
 
-            // A file written before drift correction existed.
-            File.WriteAllText(path, """{ "rows": [ { "pen": "B", "iaf": 1.25, "max": null, "closed": false } ] }""");
-            var old = ReadingsLog.Load(path);
-            Assert.Equal(1.25, old.Rows[0].Value(ReadingKind.Iaf));
-            Assert.False(old.Rows[0].IsCorrected(ReadingKind.Iaf));
+    [Fact]
+    public void Load_migrates_the_old_table_format()
+    {
+        var path = TempPath();
+        try
+        {
+            File.WriteAllText(path, """
+                { "rows": [
+                  { "pen": "Pro Pen 3", "iaf": 10.6, "iafOffset": 3.1, "max": 400, "closed": true },
+                  { "pen": "Huion PW550", "iaf": null, "max": 310.5, "closed": false }
+                ] }
+                """);
+            var log = ReadingsLog.Load(path);
+            Assert.Equal(new[] { "1||7.5|400", "2||-|310.5" }, Snap(log));
+            Assert.True(log.Cards[0].IsCorrected(ReadingKind.Iaf));
+            Assert.Same(log.Cards[1], log.Current);
         }
         finally { File.Delete(path); }
     }
@@ -273,12 +279,14 @@ public class ReadingsLogTests
     [Fact]
     public void Load_of_a_missing_or_corrupt_file_is_empty()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"readings-{Guid.NewGuid():N}.json");
-        Assert.Empty(ReadingsLog.Load(path).Rows);
+        var path = TempPath();
+        Assert.Empty(ReadingsLog.Load(path).Cards);
         try
         {
             File.WriteAllText(path, "{ not json");
-            Assert.Empty(ReadingsLog.Load(path).Rows);
+            var log = ReadingsLog.Load(path);
+            Assert.Empty(log.Cards);
+            Assert.Null(log.Current);
         }
         finally { File.Delete(path); }
     }

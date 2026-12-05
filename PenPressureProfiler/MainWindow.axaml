@@ -622,9 +622,10 @@
                                     </controls:CaptureListSection.Body>
                                 </controls:CaptureListSection>
 
-                                <!-- Recorded per-pen readings (IAF on the iaf page, Max on the
-                                     max page), paired into rows. Model/ReadingsLog; code in
-                                     MainWindow.Readings.cs. Saved to readings.json. -->
+                                <!-- Reading cards, one per pen: an ID (the user's inventory
+                                     number) over IAF and Max. Readings go in the current card
+                                     (IAF on the iaf page, Max on the max page). Model/ReadingsLog;
+                                     code in MainWindow.Readings.cs. Saved to readings.json. -->
                                 <controls:CaptureListSection Header="READINGS" DockPanel.Dock="Left" Width="310"
                                                              Margin="16,0,0,0">
                                     <controls:CaptureListSection.Actions>
@@ -632,27 +633,27 @@
                                             <TextBlock Text="READINGS" FontSize="13" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,6"/>
                                             <WrapPanel Orientation="Horizontal">
+                                                <Button Content="New card" Click="btn_readings_newcard_Click" Margin="0,0,6,6"
+                                                        ToolTip.Tip="Add an empty reading card at the bottom and make it current. (N)"/>
                                                 <Button x:Name="btn_readings_record" Content="Record"
                                                         Click="btn_readings_record_Click" Margin="0,0,6,6"
-                                                        ToolTip.Tip="Record the live scale reading: IAF on the iaf page, Max on the max page. (Enter)"/>
-                                                <Button Content="New pen" Click="btn_readings_newpen_Click" Margin="0,0,6,6"
-                                                        ToolTip.Tip="Finish this row: the next reading starts a new row, named from the Pen field on the tablet page. (N)"/>
+                                                        ToolTip.Tip="Record the live scale reading into the current card: IAF on the iaf page, Max on the max page. (Enter)"/>
                                                 <Button x:Name="btn_readings_drift" Content="Drift-correct"
                                                         Click="btn_readings_drift_Click" Margin="0,0,6,6"
                                                         ToolTip.Tip="Subtract the live scale reading (pen lifted) from the last recorded reading, to cancel scale drift. Once per reading; Undo reverts it. (T)"/>
                                                 <Button x:Name="btn_readings_undo" Content="Undo"
                                                         Click="btn_readings_undo_Click" Margin="0,0,6,6"
-                                                        ToolTip.Tip="Undo the last reading, or the last drift correction. (Ctrl+Z)"/>
+                                                        ToolTip.Tip="Undo the last drift correction, reading or new card. (Ctrl+Z)"/>
                                                 <Button Content="Copy" Click="btn_readings_copy_Click" Margin="0,0,6,6"
-                                                        ToolTip.Tip="Copy the readings as a Markdown table."/>
+                                                        ToolTip.Tip="Copy the cards as a Markdown table."/>
                                                 <Button x:Name="btn_readings_clear" Content="Clear all…" Margin="0,0,0,6"
-                                                        ToolTip.Tip="Delete all readings (asks first).">
+                                                        ToolTip.Tip="Delete all cards (asks first).">
                                                     <Button.Flyout>
                                                         <Flyout Placement="BottomEdgeAlignedLeft">
                                                             <StackPanel Spacing="8" MaxWidth="240">
-                                                                <TextBlock Text="Delete all readings? This can't be undone."
+                                                                <TextBlock Text="Delete all reading cards? This can't be undone."
                                                                            TextWrapping="Wrap"/>
-                                                                <Button Content="Clear all readings"
+                                                                <Button Content="Clear all cards"
                                                                         Click="btn_readings_clear_confirm_Click"/>
                                                             </StackPanel>
                                                         </Flyout>
@@ -661,42 +662,53 @@
                                             </WrapPanel>
                                         </StackPanel>
                                     </controls:CaptureListSection.Actions>
-                                    <controls:CaptureListSection.Meta>
-                                        <!-- Same columns as the row template below. -->
-                                        <Grid ColumnDefinitions="40,*,76,82">
-                                            <TextBlock Grid.Column="0" Text="#"        FontSize="13" FontWeight="SemiBold" Margin="8,0" TextAlignment="Right"/>
-                                            <TextBlock Grid.Column="1" Text="PEN"      FontSize="13" FontWeight="SemiBold" Margin="8,0"/>
-                                            <TextBlock Grid.Column="2" Text="IAF (gf)" FontSize="13" FontWeight="SemiBold" Margin="8,0" TextAlignment="Right"/>
-                                            <TextBlock Grid.Column="3" Text="MAX (gf)" FontSize="13" FontWeight="SemiBold" Margin="8,0" TextAlignment="Right"/>
-                                        </Grid>
-                                    </controls:CaptureListSection.Meta>
                                     <controls:CaptureListSection.Body>
                                         <DockPanel>
                                             <!-- Brief notes, e.g. "Scale not live — not recorded". -->
                                             <TextBlock x:Name="txt_readings_status" DockPanel.Dock="Bottom"
-                                                       FontSize="13" Margin="8,6,0,0" TextWrapping="Wrap"
+                                                       FontSize="13" Margin="4,6,0,0" TextWrapping="Wrap"
                                                        Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                            <ListBox x:Name="listBox_readings" Background="Transparent">
+                                            <!-- Selection = the current card (click a card to make it current). -->
+                                            <ListBox x:Name="listBox_readings" Background="Transparent"
+                                                     SelectionMode="Single"
+                                                     SelectionChanged="listBox_readings_SelectionChanged">
                                                 <ListBox.Styles>
                                                     <Style Selector="ListBoxItem">
                                                         <Setter Property="Padding"   Value="0"/>
                                                         <Setter Property="MinHeight" Value="0"/>
+                                                        <Setter Property="Margin"    Value="0,0,0,6"/>
                                                     </Style>
+                                                    <!-- The card draws its own current / hover look. -->
                                                     <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-                                                        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}"/>
+                                                        <Setter Property="Background" Value="Transparent"/>
                                                     </Style>
                                                     <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
                                                         <Setter Property="Background" Value="Transparent"/>
                                                     </Style>
                                                     <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-                                                        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}"/>
+                                                        <Setter Property="Background" Value="Transparent"/>
                                                     </Style>
-                                                    <Style Selector="Grid.readings-row.current">
-                                                        <Setter Property="Background" Value="{DynamicResource ReadingsCurrentRowBrush}"/>
+                                                    <Style Selector="Border.reading-card">
+                                                        <Setter Property="Background"      Value="{DynamicResource CardBackgroundBrush}"/>
+                                                        <Setter Property="BorderBrush"     Value="Transparent"/>
+                                                        <Setter Property="BorderThickness" Value="2"/>
+                                                        <Setter Property="CornerRadius"    Value="6"/>
+                                                        <Setter Property="Padding"         Value="10,6,10,8"/>
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:pointerover Border.reading-card">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}"/>
+                                                    </Style>
+                                                    <Style Selector="Border.reading-card.current">
+                                                        <Setter Property="Background"  Value="{DynamicResource ReadingsCurrentRowBrush}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColor}"/>
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:pointerover Border.reading-card.current">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColor}"/>
                                                     </Style>
                                                     <Style Selector="Border.readings-cell">
-                                                        <Setter Property="Background" Value="Transparent"/>
-                                                        <Setter Property="Padding"    Value="8,3"/>
+                                                        <Setter Property="Background"   Value="Transparent"/>
+                                                        <Setter Property="Padding"      Value="4,0"/>
+                                                        <Setter Property="CornerRadius" Value="4"/>
                                                         <Setter Property="Transitions">
                                                             <Transitions>
                                                                 <BrushTransition Property="Background" Duration="0:0:0.35"/>
@@ -706,10 +718,14 @@
                                                     <Style Selector="Border.readings-cell.flash">
                                                         <Setter Property="Background" Value="{DynamicResource ReadingsFlashBrush}"/>
                                                     </Style>
+                                                    <Style Selector="TextBlock.readings-label">
+                                                        <Setter Property="FontSize"   Value="11"/>
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                    </Style>
                                                     <Style Selector="TextBlock.readings-value">
-                                                        <Setter Property="FontSize"      Value="19"/>
-                                                        <Setter Property="TextAlignment" Value="Right"/>
-                                                        <Setter Property="Foreground"    Value="{DynamicResource PrimaryTextBrush}"/>
+                                                        <Setter Property="FontSize"   Value="21"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
                                                     </Style>
                                                     <!-- Drift-corrected value: own colour (and a trailing *). -->
                                                     <Style Selector="TextBlock.readings-value.corrected">
@@ -718,40 +734,51 @@
                                                     </Style>
                                                 </ListBox.Styles>
                                                 <ListBox.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:ReadingRowView">
-                                                        <Grid ColumnDefinitions="40,*,76,82" Classes="readings-row"
-                                                              Classes.current="{Binding IsCurrent}">
-                                                            <TextBlock Grid.Column="0" Margin="4,0,8,0" VerticalAlignment="Center"
-                                                                       TextAlignment="Right" FontSize="14"
-                                                                       Foreground="{DynamicResource SecondaryTextBrush}">
-                                                                <Run Text="{Binding Marker}" FontWeight="Bold"
-                                                                     Foreground="{DynamicResource SystemAccentColor}"/>
-                                                                <Run Text="{Binding Number}"/>
-                                                            </TextBlock>
-                                                            <Panel Grid.Column="1" Background="Transparent"
-                                                                   DoubleTapped="readings_pen_DoubleTapped"
-                                                                   ToolTip.Tip="Double-click to rename.">
-                                                                <TextBlock Text="{Binding Pen}" FontSize="14" Margin="8,0"
-                                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                                                           Foreground="{DynamicResource PrimaryTextBrush}"
-                                                                           IsVisible="{Binding !IsEditing}"/>
-                                                                <TextBox Text="{Binding PenEdit}" FontSize="14"
-                                                                         VerticalAlignment="Center"
-                                                                         IsVisible="{Binding IsEditing}"
-                                                                         KeyDown="readings_pen_KeyDown"
-                                                                         LostFocus="readings_pen_LostFocus"/>
-                                                            </Panel>
-                                                            <Border Grid.Column="2" Classes="readings-cell" Classes.flash="{Binding IafFlash}"
-                                                                    ToolTip.Tip="{Binding IafTip}">
-                                                                <TextBlock Classes="readings-value" Classes.corrected="{Binding IafCorrected}"
-                                                                           Text="{Binding IafText}"/>
-                                                            </Border>
-                                                            <Border Grid.Column="3" Classes="readings-cell" Classes.flash="{Binding MaxFlash}"
-                                                                    ToolTip.Tip="{Binding MaxTip}">
-                                                                <TextBlock Classes="readings-value" Classes.corrected="{Binding MaxCorrected}"
-                                                                           Text="{Binding MaxText}"/>
-                                                            </Border>
-                                                        </Grid>
+                                                    <DataTemplate x:DataType="vm:ReadingCardView">
+                                                        <Border Classes="reading-card" Classes.current="{Binding IsCurrent}">
+                                                            <Grid RowDefinitions="Auto,Auto">
+                                                                <!-- Row 1: card number + pen ID (double-click to edit). -->
+                                                                <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Number}"
+                                                                               FontSize="12" VerticalAlignment="Center"
+                                                                               Foreground="{DynamicResource TertiaryTextBrush}"/>
+                                                                    <Panel Background="Transparent"
+                                                                           DoubleTapped="readings_id_DoubleTapped"
+                                                                           ToolTip.Tip="Pen ID (your inventory number, e.g. HUP.0002). Double-click to edit.">
+                                                                        <TextBlock Text="{Binding IdText}" FontSize="15" FontWeight="SemiBold"
+                                                                                   FontFamily="Cascadia Mono,Consolas,monospace"
+                                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                                                   Foreground="{DynamicResource PrimaryTextBrush}"
+                                                                                   IsVisible="{Binding !IsEditing}"/>
+                                                                        <TextBox Text="{Binding IdEdit}" FontSize="15"
+                                                                                 FontFamily="Cascadia Mono,Consolas,monospace"
+                                                                                 PlaceholderText="e.g. HUP.0002"
+                                                                                 IsVisible="{Binding IsEditing}"
+                                                                                 KeyDown="readings_id_KeyDown"
+                                                                                 LostFocus="readings_id_LostFocus"/>
+                                                                    </Panel>
+                                                                </DockPanel>
+                                                                <!-- Row 2: IAF and Max. -->
+                                                                <Grid Grid.Row="1" ColumnDefinitions="*,*">
+                                                                    <Border Grid.Column="0" Classes="readings-cell" Classes.flash="{Binding IafFlash}"
+                                                                            ToolTip.Tip="{Binding IafTip}">
+                                                                        <StackPanel>
+                                                                            <TextBlock Classes="readings-label" Text="IAF (gf)"/>
+                                                                            <TextBlock Classes="readings-value" Classes.corrected="{Binding IafCorrected}"
+                                                                                       Text="{Binding IafText}"/>
+                                                                        </StackPanel>
+                                                                    </Border>
+                                                                    <Border Grid.Column="1" Classes="readings-cell" Classes.flash="{Binding MaxFlash}"
+                                                                            ToolTip.Tip="{Binding MaxTip}">
+                                                                        <StackPanel>
+                                                                            <TextBlock Classes="readings-label" Text="MAX (gf)"/>
+                                                                            <TextBlock Classes="readings-value" Classes.corrected="{Binding MaxCorrected}"
+                                                                                       Text="{Binding MaxText}"/>
+                                                                        </StackPanel>
+                                                                    </Border>
+                                                                </Grid>
+                                                            </Grid>
+                                                        </Border>
                                                     </DataTemplate>
                                                 </ListBox.ItemTemplate>
                                             </ListBox>

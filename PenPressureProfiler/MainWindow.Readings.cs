@@ -7,18 +7,21 @@ using PenPressureProfiler.ViewModels;
 
 namespace PenPressureProfiler;
 
-// READINGS pane on the iaf / max pages: a log of per-pen IAF and max-pressure
-// readings taken from the live scale (Model/ReadingsLog). RecordReading,
-// NewPenReading, DriftCorrectReading and UndoReading return null on success or a short reason, so
-// a remote action can call them later just like the buttons and hotkeys do.
+// READINGS pane on the iaf / max pages: a column of reading cards, one per
+// pen (an ID over IAF and Max), filled from the live scale (Model/ReadingsLog).
+// NewReadingCard, RecordReading, DriftCorrectReading and UndoReading return
+// null on success or a short reason, so a remote action can call them later
+// just like the buttons and hotkeys do.
 public partial class MainWindow
 {
     private readonly ReadingsLog _readings = ReadingsLog.Load();
 
-    /// <summary>The cell to highlight after a recording (row index, kind), until the flash timer clears it.</summary>
-    private (int Row, ReadingKind Kind)? _readingFlash;
+    /// <summary>The value to highlight (card index, kind), until the flash timer clears it.</summary>
+    private (int Card, ReadingKind Kind)? _readingFlash;
     private DispatcherTimer? _readingFlashTimer;
     private DispatcherTimer? _readingStatusTimer;
+    /// <summary>Set while RefreshReadingsTable syncs the list's selection to the current card.</summary>
+    private bool _suppressReadingsSelection;
 
     /// <summary>What a reading records on the page that's showing: IAF on iaf,
     /// Max on max; null on any other page.</summary>
@@ -28,46 +31,52 @@ public partial class MainWindow
         return _accumulatorController.Target == AccumTarget.Iaf ? ReadingKind.Iaf : ReadingKind.Max;
     }
 
-    /// <summary>Records the live scale reading into the READINGS table. Only on
-    /// iaf / max and only while the scale is live (same rule as centering the
-    /// range on the reading).</summary>
+    private static string KindName(ReadingKind kind) => kind == ReadingKind.Iaf ? "IAF" : "Max";
+
+    /// <summary>Adds an empty card at the bottom and makes it current.</summary>
+    private string? NewReadingCard()
+    {
+        _readings.NewCard();
+        _readingFlash = null;
+        ReadingsChanged();
+        ReadingsNote(null);
+        return null;
+    }
+
+    /// <summary>Records the live scale reading into the current card (a card is
+    /// created if there are none). Only on iaf / max and only while the scale
+    /// is live (same rule as centering the range on the reading). A filled slot
+    /// is never overwritten.</summary>
     private string? RecordReading()
     {
         if (ActiveReadingKind() is not { } kind)
             return ReadingsNote("Not on an accumulator page (iaf / max).");
+        if (_readings.Current?.Get(kind) is not null)
+            return ReadingsNote($"{KindName(kind)} already recorded on this card — press N for a new card.");
         if (CurrentScaleHealth() != ScaleHealthState.Live)
             return ReadingsNote("Scale not live — not recorded.");
 
-        var row = _readings.Record(kind, _physicalPressure, _metadata.Pen);
-        FlashReading(row.Index, kind);
+        if (_readings.Record(kind, _physicalPressure) != RecordResult.Recorded)
+            return ReadingsNote($"{KindName(kind)} already recorded on this card — press N for a new card.");
+        FlashReading(_readings.Current!.Index, kind);
         ReadingsChanged();
         ReadingsNote(null);
         return null;
     }
 
-    /// <summary>Highlights a cell for about a second (applied by RefreshReadingsTable).</summary>
-    private void FlashReading(int rowIndex, ReadingKind kind)
+    /// <summary>Highlights a value for about a second (applied by RefreshReadingsTable).</summary>
+    private void FlashReading(int cardIndex, ReadingKind kind)
     {
-        _readingFlash = (rowIndex, kind);
+        _readingFlash = (cardIndex, kind);
         _readingFlashTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (_, _) =>
         {
             _readingFlashTimer!.Stop();
             _readingFlash = null;
-            foreach (var v in listBox_readings.ItemsSource as IEnumerable<ReadingRowView> ?? [])
+            foreach (var v in listBox_readings.ItemsSource as IEnumerable<ReadingCardView> ?? [])
                 v.IafFlash = v.MaxFlash = false;   // fades out (BrushTransition)
         });
         _readingFlashTimer.Stop();
         _readingFlashTimer.Start();
-    }
-
-    /// <summary>Finishes the current row: the next reading starts a new one.</summary>
-    private string? NewPenReading()
-    {
-        if (!_readings.NewPen())
-            return ReadingsNote("Nothing to finish: the next reading already starts a new row.");
-        ReadingsChanged();
-        ReadingsNote(null);
-        return null;
     }
 
     /// <summary>Drift correction: subtracts the live scale reading (pen lifted,
@@ -79,26 +88,31 @@ public partial class MainWindow
             return ReadingsNote("Not on an accumulator page (iaf / max).");
         if (_readings.LastRecorded is not { } last)
             return ReadingsNote("Nothing to drift-correct.");
-        if (last.Row.IsCorrected(last.Kind))
+        if (last.Card.IsCorrected(last.Kind))
             return ReadingsNote("Already drift-corrected.");
         if (CurrentScaleHealth() != ScaleHealthState.Live)
             return ReadingsNote("Scale not live — not corrected.");
 
         if (_readings.DriftCorrect(_physicalPressure) != DriftCorrectResult.Applied)
             return ReadingsNote("Already drift-corrected.");
-        FlashReading(last.Row.Index, last.Kind);
+        FlashReading(last.Card.Index, last.Kind);
         ReadingsChanged();
-        ReadingsNote(ReadingsLog.CorrectionNote(last.Row, last.Kind));
+        ReadingsNote(ReadingsLog.CorrectionNote(last.Card, last.Kind));
         return null;
     }
 
-    /// <summary>Undoes the last reading, or the last drift correction.</summary>
+    /// <summary>Undoes the last drift correction, reading or new card.</summary>
     private string? UndoReading()
     {
         if (_readings.Undo() is not { } undone) return ReadingsNote("Nothing to undo.");
         _readingFlash = null;
         ReadingsChanged();
-        ReadingsNote(undone.WasCorrection ? "Drift correction undone." : null);
+        ReadingsNote(undone switch
+        {
+            ReadingsLog.UndoneKind.Correction => "Drift correction undone.",
+            ReadingsLog.UndoneKind.Card       => "New card undone.",
+            _                                 => null,
+        });
         return null;
     }
 
@@ -110,7 +124,7 @@ public partial class MainWindow
         ReadingsNote(null);
     }
 
-    /// <summary>Saves the log and redraws the table.</summary>
+    /// <summary>Saves the cards and redraws the list.</summary>
     private void ReadingsChanged()
     {
         _readings.Save();
@@ -121,24 +135,47 @@ public partial class MainWindow
     {
         if (listBox_readings is null) return;
         var current = _readings.Current;
-        var views = _readings.Rows.Select(r =>
+        ReadingCardView? currentView = null;
+        var views = _readings.Cards.Select(c =>
         {
-            // The marked row is where the next reading may go; a closed row isn't.
-            var v = new ReadingRowView(r, ReferenceEquals(r, current) && !r.Closed);
-            if (_readingFlash is { } f && f.Row == r.Index)
+            var v = new ReadingCardView(c, ReferenceEquals(c, current));
+            if (_readingFlash is { } f && f.Card == c.Index)
             {
                 v.IafFlash = f.Kind == ReadingKind.Iaf;
                 v.MaxFlash = f.Kind == ReadingKind.Max;
             }
+            if (v.IsCurrent) currentView = v;
             return v;
         }).ToList();
-        listBox_readings.ItemsSource = views;
-        if (views.Count > 0) listBox_readings.ScrollIntoView(views[^1]);
+
+        _suppressReadingsSelection = true;
+        listBox_readings.ItemsSource  = views;
+        listBox_readings.SelectedItem = currentView;
+        _suppressReadingsSelection = false;
+        if (currentView is not null) listBox_readings.ScrollIntoView(currentView);
+
         btn_readings_undo.IsEnabled  = _readings.CanUndo;
-        btn_readings_clear.IsEnabled = _readings.Rows.Count > 0;
+        btn_readings_clear.IsEnabled = _readings.Cards.Count > 0;
     }
 
-    /// <summary>Shows a short note under the table for a few seconds (null
+    /// <summary>Clicking a card (or arrowing to it) makes it the current card.</summary>
+    private void listBox_readings_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressReadingsSelection) return;
+        if (listBox_readings.SelectedItem is not ReadingCardView v)
+        {
+            // Never leave no card selected while there is a current one.
+            if (_readings.Current is not null) RefreshReadingsTable();
+            return;
+        }
+        if (v.IsCurrent || !_readings.Select(v.Index)) return;
+        // Update in place (no rebuild), so a double-click on the ID still lands.
+        foreach (var other in listBox_readings.ItemsSource as IEnumerable<ReadingCardView> ?? [])
+            other.IsCurrent = ReferenceEquals(other, v);
+        _readings.Save();   // the current card is saved, so it survives a restart
+    }
+
+    /// <summary>Shows a short note under the cards for a few seconds (null
     /// clears it). Returns the text, so failures can return it as their reason.</summary>
     private string? ReadingsNote(string? text)
     {
@@ -154,7 +191,7 @@ public partial class MainWindow
         return text;
     }
 
-    // ── Hotkeys (iaf / max): Enter = Record, N = New pen, T = Drift-correct, Ctrl+Z = Undo
+    // ── Hotkeys (iaf / max): Enter = Record, N = New card, T = Drift-correct, Ctrl+Z = Undo
 
     /// <summary>Handles the READINGS hotkeys; false when the key isn't one of
     /// them here. Same guards as Space / Delete (see OnWindowKeyDown).</summary>
@@ -163,7 +200,7 @@ public partial class MainWindow
         Func<string?>? action = (e.Key, e.KeyModifiers) switch
         {
             (Key.Enter, KeyModifiers.None)    => RecordReading,
-            (Key.N,     KeyModifiers.None)    => NewPenReading,
+            (Key.N,     KeyModifiers.None)    => NewReadingCard,
             (Key.T,     KeyModifiers.None)    => DriftCorrectReading,
             (Key.Z,     KeyModifiers.Control) => UndoReading,
             _ => null,
@@ -179,10 +216,10 @@ public partial class MainWindow
 
     // ── Buttons ──────────────────────────────────────────────────────────────
 
-    private void btn_readings_record_Click(object? sender, RoutedEventArgs e) => RecordReading();
-    private void btn_readings_newpen_Click(object? sender, RoutedEventArgs e) => NewPenReading();
-    private void btn_readings_undo_Click(object? sender, RoutedEventArgs e)   => UndoReading();
-    private void btn_readings_drift_Click(object? sender, RoutedEventArgs e)  => DriftCorrectReading();
+    private void btn_readings_newcard_Click(object? sender, RoutedEventArgs e) => NewReadingCard();
+    private void btn_readings_record_Click(object? sender, RoutedEventArgs e)  => RecordReading();
+    private void btn_readings_drift_Click(object? sender, RoutedEventArgs e)   => DriftCorrectReading();
+    private void btn_readings_undo_Click(object? sender, RoutedEventArgs e)    => UndoReading();
 
     private async void btn_readings_copy_Click(object? sender, RoutedEventArgs e)
     {
@@ -197,34 +234,34 @@ public partial class MainWindow
         ClearReadings();
     }
 
-    // ── Pen cell: double-click to rename ─────────────────────────────────────
+    // ── Card ID: double-click to edit ────────────────────────────────────────
 
-    private void readings_pen_DoubleTapped(object? sender, TappedEventArgs e)
+    private void readings_id_DoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is not Panel { DataContext: ReadingRowView v } panel) return;
-        v.PenEdit   = v.Pen;
+        if (sender is not Panel { DataContext: ReadingCardView v } panel) return;
+        v.IdEdit    = v.Id;
         v.IsEditing = true;
         if (panel.Children.OfType<TextBox>().FirstOrDefault() is { } box)
             Dispatcher.UIThread.Post(() => { box.Focus(); box.SelectAll(); }, DispatcherPriority.Input);
         e.Handled = true;
     }
 
-    private void readings_pen_KeyDown(object? sender, KeyEventArgs e)
+    private void readings_id_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (sender is not TextBox { DataContext: ReadingRowView v }) return;
-        if (e.Key == Key.Enter)       { CommitPenEdit(v); e.Handled = true; }
+        if (sender is not TextBox { DataContext: ReadingCardView v }) return;
+        if (e.Key == Key.Enter)       { CommitIdEdit(v); e.Handled = true; }
         else if (e.Key == Key.Escape) { v.IsEditing = false; e.Handled = true; }
     }
 
-    private void readings_pen_LostFocus(object? sender, RoutedEventArgs e)
+    private void readings_id_LostFocus(object? sender, RoutedEventArgs e)
     {
-        if (sender is TextBox { DataContext: ReadingRowView v }) CommitPenEdit(v);
+        if (sender is TextBox { DataContext: ReadingCardView v }) CommitIdEdit(v);
     }
 
-    private void CommitPenEdit(ReadingRowView v)
+    private void CommitIdEdit(ReadingCardView v)
     {
         if (!v.IsEditing) return;
         v.IsEditing = false;
-        if (_readings.SetPen(v.Index, v.PenEdit)) ReadingsChanged();
+        if (_readings.SetId(v.Index, v.IdEdit)) ReadingsChanged();
     }
 }

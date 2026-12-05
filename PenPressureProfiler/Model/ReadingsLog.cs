@@ -5,22 +5,29 @@ using System.Text.Json.Serialization;
 
 namespace PenPressureProfiler.Model;
 
-/// <summary>Which column a recorded reading goes in.</summary>
+/// <summary>Which slot a recorded reading goes in.</summary>
 public enum ReadingKind { Iaf, Max }
+
+/// <summary>Outcome of <see cref="ReadingsLog.Record"/>.</summary>
+public enum RecordResult { Recorded, SlotFilled }
 
 /// <summary>Outcome of <see cref="ReadingsLog.DriftCorrect"/>.</summary>
 public enum DriftCorrectResult { Applied, NothingToCorrect, AlreadyCorrected }
 
-/// <summary>One pen's readings: its IAF and max pressure (gf), each optional.
-/// <see cref="Iaf"/> / <see cref="Max"/> are the values as recorded; a
-/// drift correction stores the subtracted scale reading in the matching
-/// offset, and <see cref="Value"/> gives the corrected value.</summary>
-public sealed class ReadingRow
+/// <summary>
+/// One reading card: a pen's ID (the user's own inventory number, e.g.
+/// "HUP.0002") and its IAF and max pressure (gf), each optional.
+/// <see cref="Iaf"/> / <see cref="Max"/> are the values as recorded; a drift
+/// correction stores the subtracted scale reading in the matching offset, and
+/// <see cref="Value"/> gives the corrected value.
+/// </summary>
+public sealed class ReadingCard
 {
-    /// <summary>1-based row number (its position in the log).</summary>
+    /// <summary>1-based card number (its position in the column).</summary>
     [JsonIgnore] public int Index { get; internal set; }
 
-    [JsonPropertyName("pen")]       public string  Pen       { get; set; } = "";
+    /// <summary>The pen's inventory ID; empty when not entered yet.</summary>
+    [JsonPropertyName("id")]        public string  Id        { get; set; } = "";
     /// <summary>IAF as recorded (before any drift correction).</summary>
     [JsonPropertyName("iaf")]       public double? Iaf       { get; set; }
     /// <summary>Max as recorded (before any drift correction).</summary>
@@ -29,8 +36,6 @@ public sealed class ReadingRow
     [JsonPropertyName("iafOffset")] public double? IafOffset { get; set; }
     /// <summary>Scale reading subtracted from <see cref="Max"/>, or null if not corrected.</summary>
     [JsonPropertyName("maxOffset")] public double? MaxOffset { get; set; }
-    /// <summary>Closed by "New pen": the next reading starts a new row.</summary>
-    [JsonPropertyName("closed")]    public bool    Closed    { get; set; }
 
     [JsonIgnore] public bool IsEmpty => Iaf is null && Max is null;
 
@@ -59,54 +64,88 @@ public sealed class ReadingRow
 }
 
 /// <summary>
-/// The READINGS table on the iaf / max pages: a running log of per-pen IAF and
-/// max-pressure readings, paired into rows. Pure logic (no UI), so the pairing
-/// rules are unit-tested; the window calls <see cref="Record"/>,
-/// <see cref="NewPen"/>, <see cref="DriftCorrect"/> and <see cref="Undo"/>, as
+/// The READINGS pane on the iaf / max pages: a column of reading cards, one
+/// per pen, each with an ID and an IAF and Max slot. Pure logic (no UI), so
+/// it is unit-tested; the window calls <see cref="NewCard"/>,
+/// <see cref="Record"/>, <see cref="DriftCorrect"/> and <see cref="Undo"/>, as
 /// a remote action can later.
-/// <para>Pairing: a row holds at most one IAF and one Max, IAF first. A reading
-/// goes in the current (last) row unless that row is closed, already has that
-/// kind, or (for IAF) already has a Max; then it starts a new row.</para>
+/// <para>A reading goes in the <see cref="Current"/> card's slot for its kind
+/// (a card is created first if there are none). A filled slot is never
+/// overwritten: <see cref="Record"/> returns <see cref="RecordResult.SlotFilled"/>.</para>
 /// </summary>
 public sealed class ReadingsLog
 {
-    private readonly List<ReadingRow> _rows = [];
+    private readonly List<ReadingCard> _cards = [];
 
-    /// <summary>One entry per change that Undo reverses, newest last: a
-    /// recorded value (and whether recording it created the row), or a drift
-    /// correction of one. In memory only.</summary>
+    private enum UndoOp { CreateCard, Value, Correction }
+
+    /// <summary>One entry per change Undo reverses, newest last. For a value,
+    /// <c>CreatedCard</c> says recording it also created the card (no cards
+    /// yet), so undoing it removes the card too. <c>PrevCurrent</c> is the
+    /// current card before the change. In memory only.</summary>
+    private readonly record struct UndoEntry(UndoOp Op, ReadingCard Card, ReadingKind Kind,
+                                             bool CreatedCard, ReadingCard? PrevCurrent);
+
     private readonly List<UndoEntry> _undo = [];
 
-    private readonly record struct UndoEntry(ReadingRow Row, ReadingKind Kind, bool CreatedRow, bool IsCorrection);
+    public IReadOnlyList<ReadingCard> Cards => _cards;
 
-    public IReadOnlyList<ReadingRow> Rows => _rows;
-
-    /// <summary>The row the next reading may go in (the last one), or null.</summary>
-    public ReadingRow? Current => _rows.Count > 0 ? _rows[^1] : null;
+    /// <summary>The card readings go in; null only when there are no cards.</summary>
+    public ReadingCard? Current { get; private set; }
 
     public bool CanUndo => _undo.Count > 0;
 
-    /// <summary>Records a reading (rounded with <see cref="Round"/>) and returns
-    /// the row it went in. <paramref name="penName"/> names a row this starts.</summary>
-    public ReadingRow Record(ReadingKind kind, double value, string? penName)
+    /// <summary>Adds an empty card at the end and makes it current.</summary>
+    public ReadingCard NewCard()
     {
-        var row = Current;
-        bool startNew = row is null || row.Closed || row.Get(kind) is not null
-                        || (kind == ReadingKind.Iaf && row.Max is not null);
-        if (startNew)
-        {
-            row = new ReadingRow { Pen = (penName ?? "").Trim(), Index = _rows.Count + 1 };
-            _rows.Add(row);
-        }
-        row!.Set(kind, Round(kind, value));
-        _undo.Add(new UndoEntry(row, kind, startNew, IsCorrection: false));
-        return row;
+        var prev = Current;
+        var card = AddCard();
+        _undo.Add(new UndoEntry(UndoOp.CreateCard, card, default, false, prev));
+        return card;
     }
 
-    /// <summary>The most recently recorded value still in the log (row and
-    /// kind), or null. This is what <see cref="DriftCorrect"/> applies to.</summary>
-    public (ReadingRow Row, ReadingKind Kind)? LastRecorded
-        => _undo.Count > 0 ? (_undo[^1].Row, _undo[^1].Kind) : null;
+    private ReadingCard AddCard()
+    {
+        var card = new ReadingCard { Index = _cards.Count + 1 };
+        _cards.Add(card);
+        Current = card;
+        return card;
+    }
+
+    /// <summary>Makes card <paramref name="index"/> (1-based) current. False if no such card.</summary>
+    public bool Select(int index)
+    {
+        if (index < 1 || index > _cards.Count) return false;
+        Current = _cards[index - 1];
+        return true;
+    }
+
+    /// <summary>Records a reading (rounded with <see cref="Round"/>) into the
+    /// current card, creating one if there are none. A slot that already holds
+    /// a value is left alone (<see cref="RecordResult.SlotFilled"/>).</summary>
+    public RecordResult Record(ReadingKind kind, double value)
+    {
+        var prev = Current;
+        if (Current is { } c && c.Get(kind) is not null) return RecordResult.SlotFilled;
+        bool created = Current is null;
+        var card = Current ?? AddCard();
+        card.Set(kind, Round(kind, value));
+        _undo.Add(new UndoEntry(UndoOp.Value, card, kind, created, prev));
+        return RecordResult.Recorded;
+    }
+
+    /// <summary>The most recently recorded value still in the log (card and
+    /// kind), or null. Card creations after it don't count. This is what
+    /// <see cref="DriftCorrect"/> applies to.</summary>
+    public (ReadingCard Card, ReadingKind Kind)? LastRecorded
+    {
+        get
+        {
+            for (int i = _undo.Count - 1; i >= 0; i--)
+                if (_undo[i].Op != UndoOp.CreateCard) return (_undo[i].Card, _undo[i].Kind);
+            return null;
+        }
+    }
 
     /// <summary>
     /// Drift correction: subtracts <paramref name="scaleReading"/> (the scale's
@@ -118,51 +157,65 @@ public sealed class ReadingsLog
     public DriftCorrectResult DriftCorrect(double scaleReading)
     {
         if (LastRecorded is not { } last) return DriftCorrectResult.NothingToCorrect;
-        if (last.Row.IsCorrected(last.Kind)) return DriftCorrectResult.AlreadyCorrected;
-        last.Row.SetOffset(last.Kind, Round(last.Kind, scaleReading));
-        _undo.Add(new UndoEntry(last.Row, last.Kind, CreatedRow: false, IsCorrection: true));
+        if (last.Card.IsCorrected(last.Kind)) return DriftCorrectResult.AlreadyCorrected;
+        last.Card.SetOffset(last.Kind, Round(last.Kind, scaleReading));
+        _undo.Add(new UndoEntry(UndoOp.Correction, last.Card, last.Kind, false, Current));
         return DriftCorrectResult.Applied;
     }
 
-    /// <summary>Closes the current row so the next reading starts a new one.
-    /// Returns false (and does nothing) when there is no row or it's empty.</summary>
-    public bool NewPen()
-    {
-        if (Current is not { IsEmpty: false } row || row.Closed) return false;
-        row.Closed = true;
-        return true;
-    }
+    /// <summary>What <see cref="Undo"/> reverted.</summary>
+    public enum UndoneKind { Correction, Value, Card }
 
-    /// <summary>Reverts the last change: a drift correction goes back to the
-    /// recorded value; a recorded value is removed (with its row, if recording
-    /// it started that row). Returns what was undone, or null when nothing can be.</summary>
-    public (ReadingRow Row, ReadingKind Kind, bool WasCorrection)? Undo()
+    /// <summary>Reverts the last change, newest first: a drift correction (back
+    /// to the recorded value), a recorded value (and its card, if recording it
+    /// created the card), or a card's creation (removing it). Returns what was
+    /// undone, or null when nothing can be.</summary>
+    public UndoneKind? Undo()
     {
         if (_undo.Count == 0) return null;
         var e = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
-        if (e.IsCorrection)
+        switch (e.Op)
         {
-            e.Row.SetOffset(e.Kind, null);
-            return (e.Row, e.Kind, true);
+            case UndoOp.Correction:
+                e.Card.SetOffset(e.Kind, null);
+                Current = e.Card;
+                return UndoneKind.Correction;
+
+            case UndoOp.Value:
+                e.Card.Set(e.Kind, null);
+                if (e.CreatedCard) RemoveCard(e.Card, e.PrevCurrent);
+                else Current = e.Card;
+                return UndoneKind.Value;
+
+            default:
+                RemoveCard(e.Card, e.PrevCurrent);
+                return UndoneKind.Card;
         }
-        e.Row.Set(e.Kind, null);
-        if (e.CreatedRow || e.Row.IsEmpty) _rows.Remove(e.Row);
+    }
+
+    private void RemoveCard(ReadingCard card, ReadingCard? prevCurrent)
+    {
+        _cards.Remove(card);
         Renumber();
-        return (e.Row, e.Kind, false);
+        if (ReferenceEquals(Current, card) || Current is null || !_cards.Contains(Current))
+            Current = prevCurrent is not null && _cards.Contains(prevCurrent)
+                ? prevCurrent
+                : _cards.Count > 0 ? _cards[^1] : null;
     }
 
     public void Clear()
     {
-        _rows.Clear();
+        _cards.Clear();
         _undo.Clear();
+        Current = null;
     }
 
-    /// <summary>Renames row <paramref name="index"/> (1-based). False if no such row.</summary>
-    public bool SetPen(int index, string pen)
+    /// <summary>Sets card <paramref name="index"/>'s (1-based) ID. False if no such card.</summary>
+    public bool SetId(int index, string id)
     {
-        if (index < 1 || index > _rows.Count) return false;
-        _rows[index - 1].Pen = (pen ?? "").Trim();
+        if (index < 1 || index > _cards.Count) return false;
+        _cards[index - 1].Id = (id ?? "").Trim();
         return true;
     }
 
@@ -170,39 +223,42 @@ public sealed class ReadingsLog
     public static double Round(ReadingKind kind, double gf)
         => Math.Round(gf, kind == ReadingKind.Iaf ? 2 : 1, MidpointRounding.AwayFromZero);
 
-    /// <summary>A value as shown in the table and the Markdown ("—" when empty).</summary>
+    /// <summary>A value as shown on the cards and in the Markdown ("—" when empty).</summary>
     public static string Format(ReadingKind kind, double? gf)
         => gf is { } v ? v.ToString(kind == ReadingKind.Iaf ? "F2" : "F1", CultureInfo.InvariantCulture) : "—";
 
-    /// <summary>A row's value as shown: corrected values get a trailing "*".</summary>
-    public static string FormatValue(ReadingRow row, ReadingKind kind)
-        => Format(kind, row.Value(kind)) + (row.IsCorrected(kind) ? "*" : "");
+    /// <summary>A card's value as shown: corrected values get a trailing "*".</summary>
+    public static string FormatValue(ReadingCard card, ReadingKind kind)
+        => Format(kind, card.Value(kind)) + (card.IsCorrected(kind) ? "*" : "");
 
     /// <summary>"Drift-corrected: 10.60 − 3.10 = 7.50", or null when not corrected.</summary>
-    public static string? CorrectionNote(ReadingRow row, ReadingKind kind)
-        => row.IsCorrected(kind)
-            ? $"Drift-corrected: {Format(kind, row.Get(kind))} − {Format(kind, row.Offset(kind))} = {Format(kind, row.Value(kind))}"
+    public static string? CorrectionNote(ReadingCard card, ReadingKind kind)
+        => card.IsCorrected(kind)
+            ? $"Drift-corrected: {Format(kind, card.Get(kind))} − {Format(kind, card.Offset(kind))} = {Format(kind, card.Value(kind))}"
             : null;
 
     public const string CorrectedFootnote = "* drift-corrected: scale reading after lifting the pen was subtracted.";
 
-    /// <summary>The log as a Markdown table, numbers right-aligned; corrected
-    /// values are marked "*" and explained under the table.</summary>
+    /// <summary>The cards as a Markdown table, one row each, numbers right-aligned;
+    /// corrected values are marked "*" and explained under the table.</summary>
     public string ToMarkdown()
     {
         var sb = new StringBuilder();
-        sb.Append("| # | Pen | IAF (gf) | Max (gf) |\n");
+        sb.Append("| # | ID | IAF (gf) | Max (gf) |\n");
         sb.Append("|---|---|--:|--:|\n");
-        foreach (var r in _rows)
-            sb.Append($"| {r.Index} | {r.Pen.Replace("|", "\\|")} | {FormatValue(r, ReadingKind.Iaf)} | {FormatValue(r, ReadingKind.Max)} |\n");
-        if (_rows.Any(r => r.IsCorrected(ReadingKind.Iaf) || r.IsCorrected(ReadingKind.Max)))
+        foreach (var c in _cards)
+        {
+            var id = c.Id.Length == 0 ? "—" : c.Id.Replace("|", "\\|");
+            sb.Append($"| {c.Index} | {id} | {FormatValue(c, ReadingKind.Iaf)} | {FormatValue(c, ReadingKind.Max)} |\n");
+        }
+        if (_cards.Any(c => c.IsCorrected(ReadingKind.Iaf) || c.IsCorrected(ReadingKind.Max)))
             sb.Append('\n').Append(CorrectedFootnote).Append('\n');
         return sb.ToString();
     }
 
     private void Renumber()
     {
-        for (int i = 0; i < _rows.Count; i++) _rows[i].Index = i + 1;
+        for (int i = 0; i < _cards.Count; i++) _cards[i].Index = i + 1;
     }
 
     // ── Persistence ──────────────────────────────────────────────────────────
@@ -219,12 +275,17 @@ public sealed class ReadingsLog
 
     private sealed class FileModel
     {
-        [JsonPropertyName("rows")] public List<ReadingRow>? Rows { get; set; }
+        /// <summary>1-based number of the current card.</summary>
+        [JsonPropertyName("current")] public int? Current { get; set; }
+        [JsonPropertyName("cards")]   public List<ReadingCard>? Cards { get; set; }
+        /// <summary>The earlier table format (pen-model name + paired values); read only, to migrate.</summary>
+        [JsonPropertyName("rows")]    public List<ReadingCard>? Rows { get; set; }
     }
 
-    /// <summary>Loads a saved log. Never throws: a missing or bad file gives an
-    /// empty log. The undo history isn't saved. Files from before drift
-    /// correction simply have no offsets.</summary>
+    /// <summary>Loads saved cards. Never throws: a missing or bad file gives an
+    /// empty log. The undo history isn't saved. A file in the earlier table
+    /// format becomes one card per row, values kept, IDs empty (the old Pen
+    /// column was the pen model, not an ID), the last card current.</summary>
     public static ReadingsLog Load(string? path = null)
     {
         var log = new ReadingsLog();
@@ -233,26 +294,40 @@ public sealed class ReadingsLog
             path ??= DefaultPath;
             if (!File.Exists(path)) return log;
             var model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(path), JsonOptions);
-            foreach (var r in model?.Rows ?? [])
+            if (model is null) return log;
+
+            if (model.Cards is { } cards)
             {
-                if (r is null || r.IsEmpty) continue;
-                r.Pen ??= "";
-                log._rows.Add(r);
+                foreach (var c in cards)
+                    if (c is not null) { c.Id ??= ""; log._cards.Add(c); }
+            }
+            else
+            {
+                foreach (var r in model.Rows ?? [])
+                {
+                    if (r is null || r.IsEmpty) continue;
+                    r.Id = "";
+                    log._cards.Add(r);
+                }
             }
             log.Renumber();
+            log.Current = model.Cards is not null && model.Current is int i && i >= 1 && i <= log._cards.Count
+                ? log._cards[i - 1]
+                : log._cards.LastOrDefault();
         }
-        catch { log._rows.Clear(); }
+        catch { log.Clear(); }
         return log;
     }
 
-    /// <summary>Saves the log. Never throws; a failed save is ignored.</summary>
+    /// <summary>Saves the cards. Never throws; a failed save is ignored.</summary>
     public void Save(string? path = null)
     {
         try
         {
             path ??= DefaultPath;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(new FileModel { Rows = _rows }, JsonOptions));
+            var model = new FileModel { Cards = _cards, Current = Current?.Index };
+            File.WriteAllText(path, JsonSerializer.Serialize(model, JsonOptions));
         }
         catch { }
     }
