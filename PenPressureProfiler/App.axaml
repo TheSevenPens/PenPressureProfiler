@@ -39,6 +39,9 @@
                     <SolidColorBrush x:Key="RangeUnderBrush"           Color="#2563EB"/>
                     <SolidColorBrush x:Key="RangeOverBrush"            Color="#D97706"/>
                     <SolidColorBrush x:Key="RangeMidBrush"             Color="#E5E7EB"/>
+                    <!-- READINGS table (iaf / max): the current row, and a just-recorded cell. -->
+                    <SolidColorBrush x:Key="ReadingsCurrentRowBrush"   Color="#1A2563EB"/>
+                    <SolidColorBrush x:Key="ReadingsFlashBrush"        Color="#80F59E0B"/>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="RibbonBackgroundBrush" Color="#2A2A2A"/>
@@ -56,6 +59,8 @@
                     <SolidColorBrush x:Key="RangeUnderBrush"           Color="#3B82F6"/>
                     <SolidColorBrush x:Key="RangeOverBrush"            Color="#D97706"/>
                     <SolidColorBrush x:Key="RangeMidBrush"             Color="#3A3A3A"/>
+                    <SolidColorBrush x:Key="ReadingsCurrentRowBrush"   Color="#2E3B82F6"/>
+                    <SolidColorBrush x:Key="ReadingsFlashBrush"        Color="#99D97706"/>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 

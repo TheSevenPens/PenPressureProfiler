@@ -326,9 +326,32 @@ amber; other rows use plain zebra striping. The cell that just changed is
 highlighted orange. (Blue and amber, rather than blue and purple, stay distinct
 for red-green colour-blind readers.)
 
+### Readings (right of the BUCKETS table)
+
+The **READINGS** table keeps a running list of per-pen results, one row per pen
+with its **IAF (gf)** and **Max (gf)**. It is saved automatically
+(`%LOCALAPPDATA%\PenPressureProfiler\readings.json`) and survives restarts.
+
+- **Record** (or **Enter**) stores the scale's live reading: as **IAF** on the
+  iaf page (rounded to 0.01 gf), as **Max** on the max page (rounded to 0.1 gf).
+  It only records while the scale is live (reading, no error, a reading in the
+  last second); otherwise it shows *Scale not live — not recorded*.
+- Readings pair up into rows, IAF first: a reading goes in the current row
+  (marked **▸**) unless that row already has that value, or (for IAF) already
+  has a Max — then it starts a new row. The cell just recorded flashes briefly.
+- **New pen** (or **N**) finishes the current row, so the next reading starts a
+  new one. A new row takes its name from the **Pen** field on the tablet page;
+  **double-click** a Pen cell to rename it (Enter keeps, Esc cancels).
+- **Undo** (or **Ctrl+Z**) removes the last recorded reading (this session only).
+- **Copy** puts the table on the clipboard as Markdown, with `—` for empty slots.
+- **Clear all…** deletes every reading after you confirm.
+
+The keys work on the iaf and max pages only, not while typing in a field (the
+same rules as **Space** / **Delete**); they're listed on the Settings page.
+
 ### Range overview (right of the table)
 
-To the right of the BUCKETS table is a live **range overview**: where your
+To the right of the BUCKETS and READINGS tables is a live **range overview**: where your
 focus range sits on the full force scale (0–30 gf for IAF, 0–1000 gf for Max,
 wider if the range goes past it), and how **% at-or-over** runs through it.
 Pick one of three drawings with the tabs above it; the app remembers your
