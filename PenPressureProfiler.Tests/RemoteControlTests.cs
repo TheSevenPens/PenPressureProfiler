@@ -53,6 +53,37 @@ public class ControlProtocolTests
     }
 
     [Fact]
+    public void Steps_defaults_to_one()
+        => Assert.Equal(1, ControlProtocol.Parse("""{"action":"page.next"}""").Command!.Steps);
+
+    [Theory]
+    [InlineData("3", 3)]
+    [InlineData("3.0", 3)]
+    [InlineData("1", 1)]
+    [InlineData("100", 100)]
+    public void Parses_steps(string steps, int expected)
+    {
+        var m = ControlProtocol.Parse($$"""{"action":"range.center.increase","steps":{{steps}}}""");
+        Assert.True(m.IsValid);
+        Assert.Equal(expected, m.Command!.Steps);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-2")]
+    [InlineData("101")]
+    [InlineData("2.5")]
+    [InlineData("\"3\"")]
+    [InlineData("true")]
+    public void Rejects_bad_steps(string steps)
+    {
+        var m = ControlProtocol.Parse($$"""{"id":"s","action":"range.center.increase","steps":{{steps}}}""");
+        Assert.False(m.IsValid);
+        Assert.Contains("\"steps\" must be a whole number", m.Error);
+        Assert.Equal("s", m.Id);
+    }
+
+    [Fact]
     public void Keeps_id_on_errors_so_the_client_can_correlate()
     {
         var m = ControlProtocol.Parse("""{"id":"x9","type":"command"}""");
@@ -497,6 +528,127 @@ public class CaptureControlHandlerTests
         Assert.Equal(0.5, (double)acc["iaf"]!["bucket"]!);
         Assert.Equal(500.0, (double)acc["max"]!["max"]!);
         Assert.Null(acc["response"]);
+    }
+
+    // ── Stream Deck + dials: "steps", page.next / page.previous ─────────────
+
+    private ControlResult Run(string action, string? target, int steps)
+        => Handler().Execute(new ControlCommand("1", action, target, steps));
+
+    [Theory]
+    [InlineData(CaptureActions.CenterUp,   AccumulatorSetting.Center,     +3)]
+    [InlineData(CaptureActions.CenterDown, AccumulatorSetting.Center,     -3)]
+    [InlineData(CaptureActions.WidthUp,    AccumulatorSetting.Width,      +3)]
+    [InlineData(CaptureActions.BucketDown, AccumulatorSetting.BucketSize, -3)]
+    public void Accumulator_adjust_applies_all_steps_as_one_change(string action, AccumulatorSetting setting, int signedSteps)
+    {
+        _s.Page = "iaf";
+        int changes = 0;
+        var h = Handler();
+        h.StateChanged += (_, _) => changes++;
+        Assert.True(h.Execute(new ControlCommand("1", action, null, Math.Abs(signedSteps))).Ok);
+        Assert.Equal([(setting, signedSteps, "iaf")], _s.Adjustments);
+        Assert.Equal(1, changes);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Theory]
+    [InlineData(CaptureActions.Toggle, "iaf")]
+    [InlineData(CaptureActions.Clear, null)]
+    [InlineData(CaptureActions.ShowPage, "max")]
+    [InlineData(CaptureActions.OverviewCycle, null)]
+    public void Steps_are_refused_where_they_mean_nothing(string action, string? target)
+    {
+        _s.Page = "iaf";
+        var r = Run(action, target, 2);
+        Assert.False(r.Ok);
+        Assert.Contains("doesn't take \"steps\"", r.Error);
+        Assert.Equal(0, _s.Navigations);
+        Assert.Equal(0, _s.Clears);
+        Assert.Empty(_s.OverviewCycles);
+    }
+
+    [Theory]
+    // current page, delta, expected
+    [InlineData("iaf",        +1, "max")]
+    [InlineData("max",        +1, "response")]
+    [InlineData("timeseries", +1, "iaf")]          // wraps
+    [InlineData("iaf",        -1, "timeseries")]   // wraps
+    [InlineData("response",   -1, "max")]
+    [InlineData("iaf",        +2, "response")]
+    [InlineData("max",        +4, "max")]          // full turn
+    [InlineData("max",        -9, "iaf")]
+    [InlineData("settings",   +1, "iaf")]          // off the capture pages: after time series
+    [InlineData("scale",      -1, "timeseries")]
+    [InlineData("tablet",     +2, "max")]
+    [InlineData("about",      -4, "iaf")]
+    public void StepPage_wraps_through_the_capture_pages(string page, int delta, string expected)
+        => Assert.Equal(expected, CaptureActions.StepPage(page, delta));
+
+    [Theory]
+    [InlineData(CaptureActions.PageNext,     "iaf",        1, "max")]
+    [InlineData(CaptureActions.PageNext,     "timeseries", 1, "iaf")]
+    [InlineData(CaptureActions.PagePrevious, "iaf",        1, "timeseries")]
+    [InlineData(CaptureActions.PageNext,     "iaf",        3, "timeseries")]
+    [InlineData(CaptureActions.PagePrevious, "settings",   1, "timeseries")]
+    [InlineData(CaptureActions.PageNext,     "scale",      1, "iaf")]
+    public void Page_next_and_previous_navigate_from_the_visible_page(string action, string page, int steps, string expected)
+    {
+        _s.Page = page;
+        Assert.True(Run(action, null, steps).Ok);
+        Assert.Equal(expected, _s.Page);
+        Assert.Equal(1, _s.Navigations);   // one navigation however many steps
+        Assert.Equal(0, _s.Clears);
+    }
+
+    [Fact]
+    public void Page_next_a_full_turn_stays_put_and_accepts_current()
+    {
+        _s.Page = "max";
+        Assert.True(Run(CaptureActions.PageNext, "current", 4).Ok);
+        Assert.Equal("max", _s.Page);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Page_next_takes_no_target()
+    {
+        _s.Page = "iaf";
+        var r = Run(CaptureActions.PageNext, "response");
+        Assert.False(r.Ok);
+        Assert.Contains("takes no target", r.Error);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Page_next_leaving_iaf_stops_the_accumulator_like_page_show()
+    {
+        // Same as the Page key: leaving iaf / max stops the shared accumulator.
+        _s.Page = "iaf"; _s.Accumulating = true;
+        Assert.True(Run(CaptureActions.PageNext, null).Ok);   // → max: carries over
+        Assert.True(_s.IsCapturing("max"));
+        Assert.True(Run(CaptureActions.PageNext, null).Ok);   // → response: stops
+        Assert.False(_s.Accumulating);
+    }
+
+    [Fact]
+    public void Hello_lists_page_next_and_previous()
+    {
+        Assert.Contains(CaptureActions.PageNext, Handler().Info.Actions);
+        Assert.Contains(CaptureActions.PagePrevious, Handler().Info.Actions);
+    }
+
+    [Fact]
+    public void State_reports_accumulator_limits_when_known()
+    {
+        _s.Accum["iaf"] = _s.Accum["iaf"] with { Limits = new AccumulatorLimits(0, 30, 1, 30, [0.1, 0.2, 0.25, 0.5, 1]) };
+        var acc = Handler().BuildState()["accumulator"]!;
+        var l = acc["iaf"]!["limits"]!;
+        Assert.Equal(30.0, (double)l["centerMax"]!);
+        Assert.Equal(1.0, (double)l["widthMin"]!);
+        Assert.Equal(5, l["buckets"]!.AsArray().Count);
+        Assert.Equal(0.1, (double)l["buckets"]![0]!);
+        Assert.Null(acc["max"]!["limits"]);   // unknown → left out
     }
 
     [Fact]

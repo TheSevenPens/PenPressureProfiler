@@ -28,6 +28,14 @@
     .clear { display: none; }
     body.is-clear .hint.clear { display: block; }
     body.is-clear .page-row { display: none; }
+    /* Dials (Stream Deck +): no page; center / width have a fine / coarse choice. */
+    .dial, .dial-steps, .dial-bucket, .dial-page { display: none; }
+    body.is-dial .page-row { display: none; }
+    body.is-dial .hint.dial { display: block; }
+    body.is-dial-steps .dial-steps { display: flex; }
+    body.is-dial-steps .hint.dial-steps { display: block; }
+    body.is-dial-bucket .hint.dial-bucket { display: block; }
+    body.is-dial-page .hint.dial-page { display: block; }
   </style>
 </head>
 <body>
@@ -72,6 +80,25 @@
     showing, like the app's Delete key: the accumulator buckets on IAF / Max, all
     captures on Response / Time Series. The key shows that page; it's dimmed on
     other pages and never switches pages.</div>
+  <!-- Dials only -->
+  <div class="row dial-steps">
+    <label for="coarse">Steps</label>
+    <select id="coarse">
+      <option value="false">Fine (1 step per notch)</option>
+      <option value="true">Coarse (5 steps per notch)</option>
+    </select>
+  </div>
+  <div class="hint dial-steps">Turn to move the value on whichever of IAF or Max
+    is showing (dimmed on other pages; it never switches pages). One step is
+    0.5 gf / 25 gf for the center and 1 gf / 50 gf for the width (IAF / Max).
+    Push the dial or tap its strip to switch fine / coarse. Keeps the data.</div>
+  <div class="hint dial-bucket">Turn to pick the next smaller / larger bucket size
+    on whichever of IAF or Max is showing (dimmed on other pages; it never
+    switches pages). Keeps the data.</div>
+  <div class="hint dial-page">Turn to go to the next / previous page: IAF → Max →
+    Response → Time Series → IAF. From another page (Scale, Tablet, Settings…)
+    clockwise goes to IAF and counter-clockwise to Time Series. Like the Page
+    keys, leaving IAF / Max stops the accumulator.</div>
   <div class="row">
     <label>App</label>
     <div class="status"><span id="dot" class="dot"></span><span id="status">Checking…</span></div>
@@ -80,7 +107,7 @@
     <label for="port">Port</label>
     <input id="port" type="number" min="1024" max="65535" placeholder="47820">
   </div>
-  <div class="hint">Shared by all PenPressureProfiler keys. Must match
+  <div class="hint">Shared by all PenPressureProfiler keys and dials. Must match
     Settings → stream deck / remote control in the app.</div>
 
   <script>
@@ -103,6 +130,10 @@
         document.body.classList.add('is-overview');
       } else if (actionUuid.endsWith('.clear')) {
         document.body.classList.add('is-clear');
+      } else if (actionUuid.includes('.dial.')) {
+        const kind = actionUuid.split('.dial.')[1];   // center / width / bucket / page
+        document.body.classList.add('is-dial',
+          kind === 'center' || kind === 'width' ? 'is-dial-steps' : 'is-dial-' + kind);
       }
       showSettings(action.payload.settings || {});
 
@@ -143,17 +174,21 @@
       // center / width the same way.
       $('setting').value = ({ min: 'center', max: 'width' })[s.setting] || s.setting || 'center';
       $('direction').value = s.direction || 'up';
+      $('coarse').value = s.coarse ? 'true' : 'false';
     }
 
     function saveSettings() {
-      if (document.body.classList.contains('is-overview')
-          || document.body.classList.contains('is-clear')) return;   // no settings
-      const payload = document.body.classList.contains('is-adjust')
+      const cl = document.body.classList;
+      if (cl.contains('is-overview') || cl.contains('is-clear')
+          || (cl.contains('is-dial') && !cl.contains('is-dial-steps'))) return;   // no settings
+      const payload = cl.contains('is-adjust')
         ? { setting: $('setting').value, direction: $('direction').value }
-        : { target: $('target').value };
+        : cl.contains('is-dial-steps')
+          ? { coarse: $('coarse').value === 'true' }
+          : { target: $('target').value };
       send('setSettings', { payload });
     }
-    ['target', 'setting', 'direction'].forEach(id => $(id).addEventListener('change', saveSettings));
+    ['target', 'setting', 'direction', 'coarse'].forEach(id => $(id).addEventListener('change', saveSettings));
 
     let portTimer;
     $('port').addEventListener('input', () => {

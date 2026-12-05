@@ -71,12 +71,17 @@ public partial class MainWindow : ICaptureSurface
         if (t is not { } at) return null;
         var (min, max, bucket) = _accumulatorController.GetConfig(at);
         var (center, width) = _accumRange[at];
-        return new AccumulatorConfig(center, width, min, max, bucket);
+        var spec = AccumRange.For(at);
+        var buckets = (at == AccumTarget.MaxPressure ? AccumulatorController.MaxPressureBucketWidths
+                                                     : AccumulatorController.IafBucketWidths).Order().ToArray();
+        return new AccumulatorConfig(center, width, min, max, bucket,
+            new AccumulatorLimits(spec.CenterMin, spec.CenterMax, spec.WidthMin, spec.WidthMax, buckets));
     }
 
-    /// <summary>Same paths as the UI: one spinner step on Center / Width (→
-    /// ApplyAccumulatorConfig; the data is kept, the range is a view of it),
-    /// or selecting the neighbouring item in the bucket picker (data kept).</summary>
+    /// <summary>Same paths as the UI: |direction| spinner steps on Center / Width,
+    /// set as one value (→ ApplyAccumulatorConfig once; the data is kept, the
+    /// range is a view of it), or selecting the item |direction| places away in
+    /// the bucket picker (data kept). Stops at the ends.</summary>
     string? ICaptureSurface.AdjustAccumulator(AccumulatorSetting setting, int direction)
     {
         if (_viewMode != "Accumulator" || !page_analysis.IsVisible)
@@ -99,8 +104,8 @@ public partial class MainWindow : ICaptureSurface
                 // Picker items are bucket-width labels, smallest first.
                 var labels = (seg_accum_bucket.ItemsSource as IEnumerable<string>)?.ToList() ?? [];
                 int i = labels.IndexOf(seg_accum_bucket.SelectedItem as string ?? "");
-                int next = i + Math.Sign(direction);
-                if (i < 0 || next < 0 || next >= labels.Count)
+                int next = Math.Clamp(i + direction, 0, Math.Max(0, labels.Count - 1));
+                if (i < 0 || next == i)
                     return $"Bucket size can't go {(direction > 0 ? "larger" : "smaller")}.";
                 seg_accum_bucket.SelectedItem = labels[next];   // → seg_accum_bucket_Changed
                 return null;

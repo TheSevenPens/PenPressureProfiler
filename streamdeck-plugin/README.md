@@ -1,6 +1,7 @@
 # PenPressureProfiler Stream Deck plugin
 
-Stream Deck keys that start/stop capture and clear data in PenPressureProfiler.
+Stream Deck keys that start/stop capture and clear data in PenPressureProfiler,
+and Stream Deck + dials for the range, bucket size and page.
 They talk to the app's localhost control server
 ([protocol](../docs/remote-control-protocol.md)).
 
@@ -19,6 +20,24 @@ Max is showing.
 | **Adjust**  | Acts on **whichever of IAF or Max is showing**: no Page setting, and it never switches pages. Settings: **Setting** (Center, Width, Bucket size) and **Direction** (+ / −). One step per press: center 0.5 gf (IAF) / 25 gf (Max), width 1 gf / 50 gf, bucket the next size. Changing center, width or bucket size **keeps the data** (same as in the app). Older keys migrate automatically: 1.2's Range min / Range max become Center / Width (same direction), and a stored page is dropped. | Blue ▲ / orange ▼ arrow; title shows the visible page, setting and value, e.g. "IAF Ctr / 5 gf" or "Max Ctr / 250 gf", live. On other pages it's dimmed ("Ctr / –") and pressing shows ⚠. ⚠ at a limit too. |
 | **Overview Chart** | Acts on **whichever of IAF or Max is showing** (no settings; never switches pages). Each press shows the next range overview chart: Zoom strip → Curve → Minimap → Zoom strip, the same as clicking the tabs in the app (and saved the same way, so both stay in sync). | Heat strip over an S-curve; title shows the current chart ("Zoom strip", "Curve", "Minimap"), live. On other pages it's dimmed ("Chart / –") and pressing shows ⚠. |
 | **Clear**   | Clears **whichever capture page is showing**, like the app's Delete key: accumulator buckets on IAF / Max, all captures on Response / Time Series. No Page setting, and it never switches pages. Older Clear keys drop their stored page automatically. | Trash can; title "Clear" + the visible page (e.g. "Clear / IAF"); a ✓ flashes on success. On other pages it's dimmed ("Clear / –") and pressing shows ⚠. |
+
+### Dials (Stream Deck +)
+
+Four dial actions, also under **PenPressureProfiler**. Each is its own action,
+so drag any of them onto any dial. The touch strip above the dial shows the
+live value (updated from any source: mouse, keyboard, keys or dials).
+
+| Dial action | Turn | Push / tap the strip | Touch strip |
+|-------------|------|----------------------|-------------|
+| **Center Dial** | Moves the range center on **whichever of IAF or Max is showing** (never switches pages). One step per notch: 0.5 gf (IAF) / 25 gf (Max). Keeps the data. | Toggles fine (1 step per notch) / coarse (5 steps per notch); also a **Steps** setting, saved per dial. | "IAF Center" + "5 gf" (title gets "×5" when coarse) and a bar showing where it sits in 0–30 gf / 0–1000 gf. |
+| **Width Dial** | Same for the width: 1 gf / 50 gf per notch. | Fine / coarse, as above. | "IAF Width" + value + bar (1–30 gf / 50–1000 gf). |
+| **Bucket Size Dial** | Next smaller (counter-clockwise) / larger (clockwise) bucket size on the visible IAF / Max page. Keeps the data. | Nothing. | "IAF Bucket" + "0.5 gf" + bar for its place in the picker. |
+| **Page Dial** | Next (clockwise) / previous page: IAF → Max → Response → Time Series → IAF. From another page (Scale, Tablet, Settings…) clockwise goes to IAF and counter-clockwise to Time Series. Like the Page keys, **leaving IAF / Max stops the accumulator**. | Nothing. | "Page" + the page showing. |
+
+Several notches in one turn are sent as one command (`"steps"`), so the app
+redraws once. At a limit the value stops there; turning further shows ⚠. On
+pages other than IAF / Max the center, width and bucket dials are dimmed ("–")
+and turning them shows ⚠. Offline, the strip reads "offline" and turning shows ⚠.
 
 When the app isn't running (or the port is wrong) keys dim, their title reads
 "offline", and pressing one shows the ⚠ alert. They reconnect on their own
@@ -75,8 +94,11 @@ Logs: `%APPDATA%\Elgato\StreamDeck\logs\com.thesevenpens.penpressureprofiler0.lo
 ```
 src/
   StreamDeck/StreamDeckConnection.cs   generic: Stream Deck SDK v2 WebSocket protocol for a native plugin
+                                       (keys, and dials: dialRotate / dialDown / touchTap, setFeedback)
   AppLink/AppControlClient.cs          generic: client for the localhost control protocol, auto-reconnect
-  Actions/PenPressureActions.cs        app-specific: action UUIDs, targets, key rendering
+  Actions/PenPressureActions.cs        app-specific: action UUIDs, targets, key and dial rendering
+  Actions/DialMath.cs                  app-specific, pure: dial turn → command, touch-strip text
+                                       (compiled into PenPressureProfiler.Tests)
   Program.cs                           wiring
 com.thesevenpens.penpressureprofiler.sdPlugin/
   manifest.json                        plugin + action definitions

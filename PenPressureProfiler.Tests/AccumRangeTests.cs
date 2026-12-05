@@ -60,6 +60,19 @@ public class AccumRangeTests
     public void Step_moves_one_grid_point_and_stops_at_limits(double value, int dir, double step, double min, double max, double? expected)
         => Assert.Equal(expected, AccumRange.Step(value, dir, step, min, max));
 
+    [Theory]
+    // Several steps at once (a Stream Deck dial turned several notches).
+    [InlineData(5,    +3, 0.5, 0, 30, 6.5)]
+    [InlineData(5,    -4, 0.5, 0, 30, 3.0)]
+    [InlineData(29,   +5, 0.5, 0, 30, 30.0)]   // stops at the top
+    [InlineData(1,    -5, 0.5, 0, 30, 0.0)]    // stops at the bottom
+    [InlineData(0,    -5, 0.5, 0, 30, null)]   // already at the bottom
+    [InlineData(3.2,  +2, 0.5, 0, 30, 4.0)]    // off-grid: snapping is the first step
+    [InlineData(3.2,  -2, 0.5, 0, 30, 2.5)]
+    [InlineData(250,  +4, 25,  0, 1000, 350.0)]
+    public void Step_moves_several_grid_points_at_once(double value, int dir, double step, double min, double max, double? expected)
+        => Assert.Equal(expected, AccumRange.Step(value, dir, step, min, max));
+
     [Fact]
     public void Clamp_keeps_saved_values_in_range()
     {
