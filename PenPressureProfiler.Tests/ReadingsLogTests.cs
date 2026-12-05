@@ -476,6 +476,107 @@ public class ReadingsLogTests
         }
         finally { File.Delete(path); }
     }
+
+    // ── Erase IAF / Max ───────────────────────────────────────────────────
+
+    [Fact]
+    public void Erase_empties_the_slot_completely_and_makes_the_card_current()
+    {
+        var log = new ReadingsLog();
+        log.NewCard(); log.SetId(1, "A");
+        log.Record(ReadingKind.Iaf, 10.6, ReadingSource.Crossing);
+        log.Record(ReadingKind.Max, 400);
+        log.DriftCorrect(3.1);                              // corrects Max
+        log.NewCard();                                      // card 2 current
+
+        Assert.True(log.Erase(1, ReadingKind.Max));
+        var c = log.Cards[0];
+        Assert.Same(c, log.Current);
+        Assert.Null(c.Max); Assert.Null(c.MaxOffset); Assert.Null(c.MaxSource);
+        Assert.Equal(new[] { "1|A|10.6|-", "2||-|-" }, Snap(log));
+
+        Assert.True(log.Erase(1, ReadingKind.Iaf));
+        Assert.Null(c.Iaf); Assert.Null(c.IafSource);
+        Assert.Equal(ReadingSource.Scale, c.Source(ReadingKind.Iaf));
+        Assert.Equal("A", c.Id);                            // the card and its ID stay
+    }
+
+    [Fact]
+    public void Erase_refuses_an_empty_slot_or_a_missing_card()
+    {
+        var log = new ReadingsLog();
+        log.NewCard();
+        Assert.False(log.Erase(1, ReadingKind.Iaf));
+        Assert.False(log.Erase(2, ReadingKind.Iaf));
+        Assert.False(log.Erase(0, ReadingKind.Max));
+    }
+
+    [Fact]
+    public void Undoing_an_erase_restores_value_drift_and_source()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 10.6, ReadingSource.Crossing);
+        log.DriftCorrect(3.1);
+        log.NewCard();
+        log.Erase(1, ReadingKind.Iaf);
+
+        Assert.Equal(ReadingsLog.UndoneKind.Erase, log.Undo());
+        var c = log.Cards[0];
+        Assert.Same(c, log.Current);
+        Assert.Equal(10.6, c.Iaf);
+        Assert.Equal(3.1, c.IafOffset);
+        Assert.Equal(ReadingSource.Crossing, c.Source(ReadingKind.Iaf));
+        Assert.Equal(7.5, c.Value(ReadingKind.Iaf));
+    }
+
+    [Fact]
+    public void An_erased_slot_can_be_recorded_again()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 10.6, ReadingSource.Crossing);
+        log.DriftCorrect(3.1);
+        log.Erase(1, ReadingKind.Iaf);
+
+        Assert.Equal(RecordResult.Recorded, log.Record(ReadingKind.Iaf, 8.2));
+        var c = log.Cards[0];
+        Assert.Equal(8.2, c.Value(ReadingKind.Iaf));
+        Assert.False(c.IsCorrected(ReadingKind.Iaf));
+        Assert.Equal(ReadingSource.Scale, c.Source(ReadingKind.Iaf));
+        Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(0.2));   // a fresh value, correctable once
+    }
+
+    [Fact]
+    public void Erasing_the_last_reading_leaves_nothing_to_drift_correct()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 2.5);
+        log.Erase(1, ReadingKind.Iaf);
+        Assert.Equal(DriftCorrectResult.NothingToCorrect, log.DriftCorrect(1));
+        log.Undo();                                         // restored
+        Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(1));
+    }
+
+    [Fact]
+    public void Erase_is_saved()
+    {
+        var path = TempPath();
+        try
+        {
+            var log = new ReadingsLog();
+            log.Record(ReadingKind.Iaf, 10.6, ReadingSource.Crossing);
+            log.Record(ReadingKind.Max, 400);
+            log.DriftCorrect(3.1);
+            log.Erase(1, ReadingKind.Max);
+            log.Save(path);
+            var back = ReadingsLog.Load(path).Cards[0];
+            Assert.Equal(10.6, back.Iaf);
+            Assert.Equal(ReadingSource.Crossing, back.Source(ReadingKind.Iaf));
+            Assert.Null(back.Max); Assert.Null(back.MaxOffset); Assert.Null(back.MaxSource);
+            Assert.DoesNotContain("max", File.ReadAllText(path));    // nothing left of it in the file
+        }
+        finally { File.Delete(path); }
+    }
+
     // ── Persistence: temp folder per test ──────────────────────────────────
 
     private static string TempDir()

@@ -20,6 +20,8 @@ public sealed class ReadingCardView : INotifyPropertyChanged
         MaxCorrected = card.IsCorrected(ReadingKind.Max);
         IafCrossing  = card.Source(ReadingKind.Iaf) == ReadingSource.Crossing;
         MaxCrossing  = card.Source(ReadingKind.Max) == ReadingSource.Crossing;
+        HasIaf       = card.Iaf is not null;
+        HasMax       = card.Max is not null;
         IafTip       = Tip(card, ReadingKind.Iaf);
         MaxTip       = Tip(card, ReadingKind.Max);
         _isCurrent   = isCurrent;
@@ -37,6 +39,9 @@ public sealed class ReadingCardView : INotifyPropertyChanged
     public bool    MaxCorrected { get; }
     public string? IafTip       { get; }
     public string? MaxTip       { get; }
+    /// <summary>The slot holds a value (enables Erase IAF / Erase Max in the ⋯ menu).</summary>
+    public bool    HasIaf       { get; }
+    public bool    HasMax       { get; }
     /// <summary>The value came from the 50% crossing (small "c" marker).</summary>
     public bool    IafCrossing  { get; }
     public bool    MaxCrossing  { get; }

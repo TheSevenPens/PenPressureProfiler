@@ -762,7 +762,7 @@
                                                             <Grid RowDefinitions="Auto,Auto">
                                                                 <!-- Row 1: card number + pen ID (double-click to edit). -->
                                                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                                                    <!-- ⋯ menu: Duplicate / Delete (Ctrl+Z undoes either). -->
+                                                                    <!-- ⋯ menu: Duplicate / Delete / Erase IAF / Erase Max (Ctrl+Z undoes each). -->
                                                                     <Button DockPanel.Dock="Right" Classes="card-menu" Content="⋯"
                                                                             Click="readings_card_menu_Click"
                                                                             ToolTip.Tip="Card options">
@@ -770,6 +770,11 @@
                                                                             <MenuFlyout Placement="BottomEdgeAlignedRight">
                                                                                 <MenuItem Header="Duplicate" Click="readings_card_duplicate_Click"/>
                                                                                 <MenuItem Header="Delete" Click="readings_card_delete_Click"/>
+                                                                                <Separator/>
+                                                                                <MenuItem Header="Erase IAF" Click="readings_card_erase_iaf_Click"
+                                                                                          IsEnabled="{Binding HasIaf}"/>
+                                                                                <MenuItem Header="Erase Max" Click="readings_card_erase_max_Click"
+                                                                                          IsEnabled="{Binding HasMax}"/>
                                                                             </MenuFlyout>
                                                                         </Button.Flyout>
                                                                     </Button>

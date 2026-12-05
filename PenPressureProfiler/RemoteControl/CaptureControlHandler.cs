@@ -195,7 +195,9 @@ public interface ICaptureSurface
     /// <summary>READINGS: new card (N), drift-correct (T), undo (Ctrl+Z). Error or null.</summary>
     /// <summary>Card = the new card's number (#n) on success.</summary>
     (string? Error, int? Card) NewReadingCard();
-    string? DriftCorrectReading();
+    /// <summary>On success: the corrected value, the value as recorded, the
+    /// subtracted scale reading, its kind ("iaf" / "max") and card number.</summary>
+    (string? Error, double? Value, double? Raw, double? Offset, string? Kind, int? Card) DriftCorrectReading();
     string? UndoReading();
 
     /// <summary>The iaf / max charts' "Min count" filter (0–20): counts below it
@@ -334,7 +336,14 @@ public sealed class CaptureControlHandler : IControlHandler
                                          : ControlResult.WithData(new JsonObject { ["card"] = card });
             }
             case CaptureActions.ReadingsDriftCorrect:
-                return _surface.DriftCorrectReading() is { } e2 ? ControlResult.Fail(e2) : ControlResult.Success;
+            {
+                var (error, value, raw, offset, kind, card) = _surface.DriftCorrectReading();
+                if (error is not null) return ControlResult.Fail(error);
+                return ControlResult.WithData(new JsonObject
+                {
+                    ["value"] = value, ["raw"] = raw, ["offset"] = offset, ["kind"] = kind, ["card"] = card,
+                });
+            }
             case CaptureActions.ReadingsUndo:
                 return _surface.UndoReading() is { } e3 ? ControlResult.Fail(e3) : ControlResult.Success;
         }

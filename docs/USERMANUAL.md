@@ -356,6 +356,11 @@ restarts.
   - **Delete** removes the card at once, with no confirmation: *Card #n deleted
     — Ctrl+Z to undo*. If it was current, the next card becomes current (the
     previous one if it was the last).
+  - **Erase IAF** / **Erase Max** empty that value as if you had never
+    recorded it: its drift correction and crossing mark go too, and you can
+    record into the slot again. Greyed out when the slot is empty. If it was
+    the last recorded value, **T** has nothing to correct until you record
+    another. *IAF erased from card #n — Ctrl+Z to undo*.
 - **Double-click the ID** to edit it (Enter keeps, Esc cancels), on any card,
   with or without readings.
 - **Drift-correct** (or **T**) fixes scale drift: after lifting the pen, if the
@@ -366,8 +371,8 @@ restarts.
   isn't clamped, so a correction bigger than the reading gives a negative value.
 - **Undo** (or **Ctrl+Z**) reverts the last change, newest first: a drift
   correction (back to the recorded value, correctable again), a recorded value,
-  a new or duplicated card (removing it), or a deleted card (back in its place,
-  made current). This session only; ID edits aren't undone.
+  a new or duplicated card (removing it), a deleted card (back in its place,
+  made current), or an erased value (back with its correction and mark). This session only; ID edits aren't undone.
 - **Copy** puts the cards on the clipboard as a Markdown table (`# | ID | IAF |
   Max`), with `—` for empty values; corrected values keep their `*`, explained
   in a line under the table. Crossing values are marked `(c)`, with the footnote
@@ -379,6 +384,9 @@ becomes a card with its values and an empty ID.
 
 The keys work on the iaf and max pages only, not while typing in a field (the
 same rules as **Space** / **Delete**); they're listed on the Settings page.
+With the Stream Deck plugin, the **Record Scale Reading**, **Record Crossing
+Value**, **New Reading Card** and **Drift Correct** keys do the same as Enter,
+Shift+Enter, N and T, and briefly show the result on the key.
 
 ### Range overview (right of the table)
 

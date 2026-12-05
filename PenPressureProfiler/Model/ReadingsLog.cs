@@ -93,15 +93,19 @@ public sealed class ReadingsLog
 {
     private readonly List<ReadingCard> _cards = [];
 
-    private enum UndoOp { CreateCard, Value, Correction, Duplicate, Delete }
+    private enum UndoOp { CreateCard, Value, Correction, Duplicate, Delete, Erase }
 
     /// <summary>One entry per change Undo reverses, newest last. For a value,
     /// <c>CreatedCard</c> says recording it also created the card (no cards
     /// yet), so undoing it removes the card too. <c>PrevCurrent</c> is the
     /// current card before the change; <c>Position</c> is where a deleted card
-    /// was (0-based). In memory only.</summary>
+    /// was (0-based). <c>Erased</c> is what an erase removed (value, drift
+    /// offset, source), restored by undo. In memory only.</summary>
     private readonly record struct UndoEntry(UndoOp Op, ReadingCard Card, ReadingKind Kind,
-                                             bool CreatedCard, ReadingCard? PrevCurrent, int Position = -1);
+                                             bool CreatedCard, ReadingCard? PrevCurrent, int Position = -1,
+                                             ErasedValue? Erased = null);
+
+    private sealed record ErasedValue(double Value, double? Offset, ReadingSource Source);
 
     private readonly List<UndoEntry> _undo = [];
 
@@ -167,6 +171,24 @@ public sealed class ReadingsLog
         return true;
     }
 
+    /// <summary>Empties card <paramref name="index"/>'s (1-based) IAF or Max
+    /// slot as if it had never been recorded: value, drift correction and
+    /// source go, and the slot can be recorded into again. The card becomes
+    /// current. Undo puts all of it back. False if no such card or the slot is
+    /// already empty.</summary>
+    public bool Erase(int index, ReadingKind kind)
+    {
+        if (index < 1 || index > _cards.Count) return false;
+        var card = _cards[index - 1];
+        if (card.Get(kind) is not { } value) return false;
+        var erased = new ErasedValue(value, card.Offset(kind), card.Source(kind));
+        var prev = Current;
+        card.Set(kind, null);
+        Current = card;
+        _undo.Add(new UndoEntry(UndoOp.Erase, card, kind, false, prev, Erased: erased));
+        return true;
+    }
+
     /// <summary>Makes card <paramref name="index"/> (1-based) current. False if no such card.</summary>
     public bool Select(int index)
     {
@@ -191,8 +213,8 @@ public sealed class ReadingsLog
     }
 
     /// <summary>The most recently recorded value (card and kind), or null.
-    /// Card creations, duplicates and deletes after it don't count; if its card
-    /// has since been deleted there is none. This is what
+    /// Card creations, duplicates, deletes and erases after it don't count; if
+    /// its card has since been deleted, or the value erased, there is none. This is what
     /// <see cref="DriftCorrect"/> applies to.</summary>
     public (ReadingCard Card, ReadingKind Kind)? LastRecorded
     {
@@ -200,7 +222,8 @@ public sealed class ReadingsLog
         {
             for (int i = _undo.Count - 1; i >= 0; i--)
                 if (_undo[i].Op is UndoOp.Value or UndoOp.Correction)
-                    return _cards.Contains(_undo[i].Card) ? (_undo[i].Card, _undo[i].Kind) : null;
+                    return _cards.Contains(_undo[i].Card) && _undo[i].Card.Get(_undo[i].Kind) is not null
+                        ? (_undo[i].Card, _undo[i].Kind) : null;
             return null;
         }
     }
@@ -222,12 +245,13 @@ public sealed class ReadingsLog
     }
 
     /// <summary>What <see cref="Undo"/> reverted.</summary>
-    public enum UndoneKind { Correction, Value, Card, Duplicate, Delete }
+    public enum UndoneKind { Correction, Value, Card, Duplicate, Delete, Erase }
 
     /// <summary>Reverts the last change, newest first: a drift correction (back
     /// to the recorded value), a recorded value (and its card, if recording it
     /// created the card), a card's creation or duplicate (removing it), or a
-    /// delete (restoring the card where it was). Returns what was
+    /// delete (restoring the card where it was), or an erase (the value back
+    /// with its drift correction and source). Returns what was
     /// undone, or null when nothing can be.</summary>
     public UndoneKind? Undo()
     {
@@ -256,6 +280,12 @@ public sealed class ReadingsLog
                 Renumber();
                 Current = e.Card;
                 return UndoneKind.Delete;
+
+            case UndoOp.Erase when e.Erased is { } x:
+                e.Card.Set(e.Kind, x.Value, x.Source);
+                e.Card.SetOffset(e.Kind, x.Offset);
+                Current = e.Card;
+                return UndoneKind.Erase;
 
             default:
                 RemoveCard(e.Card, e.PrevCurrent);

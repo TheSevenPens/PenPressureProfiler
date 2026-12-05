@@ -242,7 +242,11 @@ internal sealed class FakeSurface : ICaptureSurface
         return ScaleStatus == "live" ? (null, ScaleReading, Page, 1) : ("Scale not live — not recorded.", null, null, null);
     }
     public (string? Error, int? Card) NewReadingCard() { ReadingCalls.Add(("newCard", Page)); return (ReadingError, ReadingError is null ? 4 : null); }
-    public string? DriftCorrectReading() { ReadingCalls.Add(("drift", Page)); return ReadingError; }
+    public (string? Error, double? Value, double? Raw, double? Offset, string? Kind, int? Card) DriftCorrectReading()
+    {
+        ReadingCalls.Add(("drift", Page));
+        return ReadingError is null ? (null, 7.5, 10.6, 3.1, "iaf", 2) : (ReadingError, null, null, null, null, null);
+    }
     public string? UndoReading()         { ReadingCalls.Add(("undo", Page)); return ReadingError; }
 
     public event EventHandler? StateChanged;
@@ -1021,6 +1025,19 @@ public class ReadingsRemoteTests
 
         _s.ReadingError = "Nothing to undo.";
         Assert.Equal("Nothing to undo.", Run(action).Error);
+    }
+
+    [Fact]
+    public void DriftCorrect_returns_the_corrected_value()
+    {
+        _s.Page = CaptureTargets.Iaf;
+        var r = Run(CaptureActions.ReadingsDriftCorrect);
+        Assert.True(r.Ok);
+        Assert.Equal(7.5,  (double)r.Data!["value"]!);
+        Assert.Equal(10.6, (double)r.Data!["raw"]!);
+        Assert.Equal(3.1,  (double)r.Data!["offset"]!);
+        Assert.Equal("iaf", (string)r.Data!["kind"]!);
+        Assert.Equal(2,    (int)r.Data!["card"]!);
     }
 
     [Fact]

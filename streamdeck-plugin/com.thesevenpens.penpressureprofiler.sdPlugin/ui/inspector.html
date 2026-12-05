@@ -28,11 +28,12 @@
     .clear { display: none; }
     body.is-clear .hint.clear { display: block; }
     body.is-clear .page-row { display: none; }
-    .record-scale, .record-crossing, .record-newcard { display: none; }
+    .record-scale, .record-crossing, .record-newcard, .record-drift { display: none; }
     body.is-record .page-row { display: none; }
     body.is-record-scale .hint.record-scale { display: block; }
     body.is-record-crossing .hint.record-crossing { display: block; }
 body.is-record-newcard .hint.record-newcard { display: block; }
+body.is-record-drift .hint.record-drift { display: block; }
     /* Dials (Stream Deck +): no page; center / width have a fine / coarse choice. */
     .dial, .dial-steps, .dial-bucket, .dial-page, .dial-center, .dial-width { display: none; }
     body.is-dial-center .hint.dial-center { display: block; }
@@ -102,6 +103,11 @@ body.is-record-newcard .hint.record-newcard { display: block; }
     reading card and makes it current, like N in the app (IAF / Max pages). The
     key briefly shows the new card's number. Dimmed on other pages; it never
     switches pages.</div>
+  <div class="hint record-drift" style="margin-left: 12px">Drift correction, like T
+    in the app: with the pen lifted, subtracts the scale's live reading from the
+    last recorded reading (IAF / Max pages). Once per reading. The key briefly shows
+    the corrected value; ⚠ when refused (already corrected, nothing recorded, scale
+    not live). Dimmed on other pages; it never switches pages.</div>
   <!-- Dials only -->
   <div class="row dial-steps">
     <label for="coarse">Steps</label>
@@ -160,6 +166,8 @@ body.is-record-newcard .hint.record-newcard { display: block; }
         document.body.classList.add('is-clear');
       } else if (actionUuid.endsWith('.record.scale')) {
         document.body.classList.add('is-record', 'is-record-scale');
+      } else if (actionUuid.endsWith('.readings.drift')) {
+        document.body.classList.add('is-record', 'is-record-drift');
       } else if (actionUuid.endsWith('.readings.newcard')) {
         document.body.classList.add('is-record', 'is-record-newcard');
       } else if (actionUuid.endsWith('.record.crossing')) {

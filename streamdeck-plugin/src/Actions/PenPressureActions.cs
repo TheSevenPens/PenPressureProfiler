@@ -25,10 +25,12 @@ public sealed class PenPressureActions
     public const string RecordCrossingUuid = PluginUuid + ".record.crossing";
     // READINGS: start a new, empty reading card (like N in the app).
     public const string NewCardUuid        = PluginUuid + ".readings.newcard";
+    // READINGS: drift-correct the last recorded value (like T in the app).
+    public const string DriftUuid          = PluginUuid + ".readings.drift";
 
-    /// <summary>The READINGS keys (Record Scale / Record Crossing / New Card):
+    /// <summary>The READINGS keys (Record Scale / Record Crossing / New Card / Drift Correct):
     /// no settings, follow the visible IAF / Max page, briefly show a result.</summary>
-    private static bool IsRecord(string? action) => action is RecordScaleUuid or RecordCrossingUuid or NewCardUuid;
+    private static bool IsRecord(string? action) => action is RecordScaleUuid or RecordCrossingUuid or NewCardUuid or DriftUuid;
 
     /// <summary>How long a Record key shows the value it recorded.</summary>
     private static readonly TimeSpan RecordedTitleTime = TimeSpan.FromSeconds(2);
@@ -110,7 +112,8 @@ public sealed class PenPressureActions
                                      "key-overview", "key-overview-offline",
                                      "key-record-scale", "key-record-scale-offline",
                                      "key-record-crossing", "key-record-crossing-offline",
-                                     "key-newcard", "key-newcard-offline" })
+                                     "key-newcard", "key-newcard-offline",
+                                     "key-drift", "key-drift-offline" })
             _images[name] = SvgDataUri(Path.Combine(pluginDir, "imgs", name + ".svg"));
 
         _sd.EventReceived += OnEventAsync;
@@ -249,19 +252,22 @@ public sealed class PenPressureActions
             return;
         }
         bool newCard = key.Action == NewCardUuid;
+        bool drift   = key.Action == DriftUuid;
         var source = key.Action == RecordCrossingUuid ? "crossing" : "scale";
-        var result = newCard
-            ? await _app.SendCommandAsync("readings.newCard", null)
-            : await _app.SendCommandAsync("readings.record", null, source: source);
+        string what = newCard ? "readings.newCard" : drift ? "readings.driftCorrect" : $"readings.record ({source})";
+        var result = newCard ? await _app.SendCommandAsync("readings.newCard", null)
+                   : drift   ? await _app.SendCommandAsync("readings.driftCorrect", null)
+                   :           await _app.SendCommandAsync("readings.record", null, source: source);
         if (!result.Ok)
         {
-            await _sd.LogAsync(newCard ? $"readings.newCard failed: {result.Error}"
-                                       : $"readings.record ({source}) failed: {result.Error}");
+            await _sd.LogAsync($"{what} failed: {result.Error}");
             await _sd.ShowAlertAsync(key.Context);
             return;
         }
 
-        string text = newCard ? NewCardTitle(result.Data) : RecordedTitle(result.Data);
+        string text = newCard ? NewCardTitle(result.Data)
+                    : drift   ? RecordedTitle(result.Data, "Corrected")
+                    :           RecordedTitle(result.Data);
         key.ShowValueUntil = DateTime.UtcNow + RecordedTitleTime;
         await _renderLock.WaitAsync();
         try
@@ -280,10 +286,12 @@ public sealed class PenPressureActions
     internal static string NewCardTitle(JsonObject? data)
         => data?["card"] is JsonValue v && v.TryGetValue<int>(out var n) ? $"New\n#{n}" : "New\ncard";
 
-    /// <summary>"10.60" (IAF) / "412.0" (Max) from a readings.record result.</summary>
-    internal static string RecordedTitle(JsonObject? data)
+    /// <summary>"10.60" (IAF) / "412.0" (Max) from a readings.record or
+    /// readings.driftCorrect result; <paramref name="fallback"/> from an app
+    /// that doesn't send the value.</summary>
+    internal static string RecordedTitle(JsonObject? data, string fallback = "OK")
     {
-        if (data?["value"] is not JsonValue v || !v.TryGetValue<double>(out var value)) return "OK";
+        if (data?["value"] is not JsonValue v || !v.TryGetValue<double>(out var value)) return fallback;
         bool max = (data["kind"] as JsonValue)?.ToString() == "max";
         return value.ToString(max ? "F1" : "F2", CultureInfo.InvariantCulture);
     }
@@ -384,14 +392,17 @@ public sealed class PenPressureActions
                 if (DateTime.UtcNow < key.ShowValueUntil) return;
                 bool crossing = key.Action == RecordCrossingUuid;
                 bool newCard  = key.Action == NewCardUuid;
+                bool drift    = key.Action == DriftUuid;
                 var page = connected ? CurrentAccumPage() : null;
                 string what = crossing ? "Crossing" : "Scale";
                 title = newCard
                     ? (page is not null ? "New\ncard" : $"New card\n{(connected ? "–" : "offline")}")
+                    : drift
+                    ? (page is not null ? $"Drift\n{Targets[page].Short}" : $"Drift\n{(connected ? "–" : "offline")}")
                     : page is not null
                         ? $"Rec {Targets[page].Short}\n{what}"
                         : $"Rec {what}\n{(connected ? "–" : "offline")}";
-                var img = newCard ? "key-newcard" : crossing ? "key-record-crossing" : "key-record-scale";
+                var img = newCard ? "key-newcard" : drift ? "key-drift" : crossing ? "key-record-crossing" : "key-record-scale";
                 image = page is null ? img + "-offline" : "";
             }
             else if (key.Action == AdjustUuid)
@@ -544,7 +555,7 @@ public sealed class PenPressureActions
     {
         AdjustUuid   => new JsonObject { ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" },
         OverviewUuid => new JsonObject(),
-        RecordScaleUuid or RecordCrossingUuid or NewCardUuid => new JsonObject(),
+        RecordScaleUuid or RecordCrossingUuid or NewCardUuid or DriftUuid => new JsonObject(),
         DialCenterUuid or DialWidthUuid => new JsonObject { ["coarse"] = key.Coarse },
         DialBucketUuid or DialPageUuid  => new JsonObject(),
         ClearUuid    => new JsonObject(),

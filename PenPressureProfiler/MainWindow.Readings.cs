@@ -109,6 +109,17 @@ public partial class MainWindow
         return null;
     }
 
+    /// <summary>Empties a card's IAF or Max slot as if never recorded (value,
+    /// drift correction, source); Ctrl+Z restores it.</summary>
+    private string? EraseReading(int index, ReadingKind kind)
+    {
+        if (!_readings.Erase(index, kind)) return ReadingsNote($"No {KindName(kind)} on card #{index}.");
+        _readingFlash = null;
+        ReadingsChanged();
+        ReadingsNote($"{KindName(kind)} erased from card #{index} — Ctrl+Z to undo.");
+        return null;
+    }
+
     /// <summary>Highlights a value for about a second (applied by RefreshReadingsTable).</summary>
     private void FlashReading(int cardIndex, ReadingKind kind)
     {
@@ -158,6 +169,7 @@ public partial class MainWindow
             ReadingsLog.UndoneKind.Card       => "New card undone.",
             ReadingsLog.UndoneKind.Duplicate  => "Duplicate undone.",
             ReadingsLog.UndoneKind.Delete     => "Deleted card restored.",
+            ReadingsLog.UndoneKind.Erase      => "Erased value restored.",
             _                                 => null,
         });
         return null;
@@ -330,6 +342,19 @@ public partial class MainWindow
         if (_readingsMenuCard is { } i) DeleteReadingCard(i);
         _readingsMenuCard = null;
     }
+
+    private void readings_card_erase_iaf_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_readingsMenuCard is { } i) EraseReading(i, ReadingKind.Iaf);
+        _readingsMenuCard = null;
+    }
+
+    private void readings_card_erase_max_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_readingsMenuCard is { } i) EraseReading(i, ReadingKind.Max);
+        _readingsMenuCard = null;
+    }
+
     private void btn_readings_drift_Click(object? sender, RoutedEventArgs e)   => DriftCorrectReading();
     private void btn_readings_undo_Click(object? sender, RoutedEventArgs e)    => UndoReading();
 
