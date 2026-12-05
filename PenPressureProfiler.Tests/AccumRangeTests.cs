@@ -73,6 +73,14 @@ public class AccumRangeTests
     public void Step_moves_several_grid_points_at_once(double value, int dir, double step, double min, double max, double? expected)
         => Assert.Equal(expected, AccumRange.Step(value, dir, step, min, max));
 
+    [Theory]
+    [InlineData(4.2,     4.2)]
+    [InlineData(4.3333,  4.33)]   // rounded to what the spinner shows
+    [InlineData(-0.4,    0.0)]    // tablet rests slightly below tare
+    [InlineData(55.0,    30.0)]   // clamped to the IAF limit
+    public void Center_on_reading_clamps_and_rounds(double reading, double expected)
+        => Assert.Equal(expected, AccumRange.CenterOnReading(AccumRange.Iaf, reading));
+
     [Fact]
     public void Clamp_keeps_saved_values_in_range()
     {

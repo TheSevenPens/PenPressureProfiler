@@ -2,7 +2,7 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "com.thesevenpens.penpressureprofiler",
   "Name": "PenPressureProfiler",
-  "Version": "1.7.1.0",
+  "Version": "1.7.2.0",
   "Author": "TheSevenPens",
   "Description": "Start/stop capture and clear on PenPressureProfiler's iaf, max, response and time series pages, and adjust the range, bucket size and page with Stream Deck + dials.",
   "URL": "https://github.com/TheSevenPens/PenPressureProfiler",
@@ -81,7 +81,7 @@
     {
       "UUID": "com.thesevenpens.penpressureprofiler.dial.center",
       "Name": "Center Dial",
-      "Tooltip": "Stream Deck + dial: turn to move the accumulator range center on whichever of IAF or Max is showing. Push to toggle fine / coarse (×5) steps. The data is kept.",
+      "Tooltip": "Stream Deck + dial: turn to move the accumulator range center on whichever of IAF or Max is showing; push to center it on the scale's current reading (while the scale is live). Fine / coarse (×5) steps in its settings. The data is kept.",
       "Icon": "imgs/action-dial-center",
       "PropertyInspectorPath": "ui/inspector.html",
       "Controllers": ["Encoder"],
@@ -89,7 +89,7 @@
       "Encoder": {
         "layout": "$B1",
         "Icon": "imgs/dial-center",
-        "TriggerDescription": { "Rotate": "Center − / +", "Push": "Fine / coarse steps", "Touch": "Fine / coarse steps" }
+        "TriggerDescription": { "Rotate": "Center − / +", "Push": "Center on scale reading", "Touch": "Center on scale reading" }
       },
       "States": [ { "Image": "imgs/dial-center" } ]
     },

@@ -29,8 +29,8 @@ live value (updated from any source: mouse, keyboard, keys or dials).
 
 | Dial action | Turn | Push / tap the strip | Touch strip |
 |-------------|------|----------------------|-------------|
-| **Center Dial** | Moves the range center on **whichever of IAF or Max is showing** (never switches pages). One step per notch: 0.5 gf (IAF) / 25 gf (Max). Keeps the data. | Toggles fine (1 step per notch) / coarse (5 steps per notch); also a **Steps** setting, saved per dial. | "IAF Center" + "5 gf" (title gets "×5" when coarse) and a bar showing where it sits in 0–30 gf / 0–1000 gf. |
-| **Width Dial** | Same for the width: 1 gf / 50 gf per notch. | Fine / coarse, as above. | "IAF Width" + value + bar (1–30 gf / 50–1000 gf). |
+| **Center Dial** | Moves the range center on **whichever of IAF or Max is showing** (never switches pages). One step per notch: 0.5 gf (IAF) / 25 gf (Max). Keeps the data. | **Centers on the scale's current reading** (clamped to the limits, rounded to 0.01 gf; keeps the data). Only while the scale is live (green dot: reading and data arriving); otherwise ⚠. Fine (1 step per notch) / coarse (5 steps per notch) is the dial's **Steps** setting. | "IAF Center" + "5 gf" (title gets "×5" when coarse) and a bar showing where it sits in 0–30 gf / 0–1000 gf. |
+| **Width Dial** | Same for the width: 1 gf / 50 gf per notch. | Toggles fine / coarse (also its **Steps** setting, saved per dial). | "IAF Width" + value + bar (1–30 gf / 50–1000 gf). |
 | **Bucket Size Dial** | Next smaller (counter-clockwise) / larger (clockwise) bucket size on the visible IAF / Max page. Keeps the data. | Nothing. | "IAF Bucket" + "0.5 gf" + bar for its place in the picker. |
 | **Page Dial** | Next (clockwise) / previous main navigation tab, in the app's order: IAF → Max → Response → Time Series → Scale → Tablet → IAF. About and Settings aren't in the cycle; from them clockwise goes to IAF and counter-clockwise to Tablet. Like the Page keys, **leaving IAF / Max stops the accumulator**. | Nothing. | "Page" + the page showing. |
 

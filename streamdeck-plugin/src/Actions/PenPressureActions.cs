@@ -241,15 +241,36 @@ public sealed class PenPressureActions
         // Otherwise the strip repaints when the app broadcasts its new state.
     }
 
-    /// <summary>Dial pushed or its strip tapped: center / width toggle fine /
-    /// coarse steps (saved with the dial); the others do nothing.</summary>
+    /// <summary>Dial pushed or its strip tapped: the center dial centers on the
+    /// scale's current reading (the app refuses unless the scale is live: ⚠);
+    /// the width dial toggles fine / coarse steps (saved with the dial); the
+    /// others do nothing.</summary>
     private async Task OnDialPushAsync(Key key, DialKind dial, StreamDeckEvent e)
     {
         ReadSettings(key, e.Settings);
-        if (!DialMath.HasCoarse(dial)) return;
-        key.Coarse = !key.Coarse;
-        await _sd.SetSettingsAsync(key.Context, ToSettings(key));
-        await RenderAsync(key);
+        switch (DialMath.PushAction(dial))
+        {
+            case DialPush.ToggleCoarse:
+                key.Coarse = !key.Coarse;
+                await _sd.SetSettingsAsync(key.Context, ToSettings(key));
+                await RenderAsync(key);
+                break;
+
+            case DialPush.Command when DialMath.PushCommand(dial) is { } action:
+                if (!_app.IsConnected || CurrentAccumPage() is null)
+                {
+                    await _sd.ShowAlertAsync(key.Context);
+                    return;
+                }
+                var result = await _app.SendCommandAsync(action, null);
+                if (!result.Ok)
+                {
+                    await _sd.LogAsync($"{action} failed: {result.Error}");
+                    await _sd.ShowAlertAsync(key.Context);
+                }
+                // On success the strip repaints from the app's new state.
+                break;
+        }
     }
 
     private async Task RenderAllAsync()

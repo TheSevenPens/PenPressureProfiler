@@ -22,6 +22,26 @@ public class StreamDeckDialTests
     public void Rotate_sends_one_command_for_all_ticks(DialKind dial, int ticks, bool coarse, string action, int steps)
         => Assert.Equal((action, steps), DialMath.RotateCommand(dial, ticks, coarse));
 
+    [Theory]
+    [InlineData(DialKind.Center, DialPush.Command)]
+    [InlineData(DialKind.Width,  DialPush.ToggleCoarse)]
+    [InlineData(DialKind.Bucket, DialPush.None)]
+    [InlineData(DialKind.Page,   DialPush.None)]
+    public void Push_actions(DialKind dial, DialPush expected) => Assert.Equal(expected, DialMath.PushAction(dial));
+
+    [Fact]
+    public void Center_push_centers_on_the_scale_reading_in_the_app()
+    {
+        var action = DialMath.PushCommand(DialKind.Center)!;
+        Assert.Equal(CaptureActions.CenterToReading, action);
+        Assert.Null(DialMath.PushCommand(DialKind.Width));
+
+        var s = new FakeSurface { Page = "iaf", ScaleStatus = "live", ScaleReading = 4.2 };
+        var h = new CaptureControlHandler(s, new InlineInvoker(), "PPP", "1.0");
+        Assert.True(h.Execute(new ControlCommand(null, action, null)).Ok);
+        Assert.Equal(4.2, s.Accum["iaf"].Center);
+    }
+
     [Fact]
     public void Zero_ticks_send_nothing() => Assert.Null(DialMath.RotateCommand(DialKind.Center, 0, false));
 

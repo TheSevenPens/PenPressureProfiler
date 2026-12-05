@@ -60,6 +60,12 @@ public static class AccumRange
         return Math.Abs(next - value) < 1e-9 ? null : next;
     }
 
+    /// <summary>The center for "center on the scale's reading": the reading
+    /// clamped to the center limits and rounded to 0.01 gf (what the center
+    /// spinner shows). Not snapped to the step grid, like a typed value.</summary>
+    public static double CenterOnReading(AccumRangeSpec s, double readingGf)
+        => Math.Round(ClampCenter(s, readingGf), 2);
+
     public static double? StepCenter(AccumRangeSpec s, double center, int direction)
         => Step(center, direction, s.CenterStep, s.CenterMin, s.CenterMax);
 

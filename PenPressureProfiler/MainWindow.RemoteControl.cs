@@ -116,6 +116,34 @@ public partial class MainWindow : ICaptureSurface
         }
     }
 
+    private ScaleHealthState CurrentScaleHealth()
+        => ScaleHealth.Evaluate(_scaleManager.IsReading, _scaleManager.HasError, _lastScaleReadingUtc, DateTime.UtcNow);
+
+    string ICaptureSurface.ScaleStatus => CurrentScaleHealth() switch
+    {
+        ScaleHealthState.Live   => "live",
+        ScaleHealthState.NoData => "nodata",
+        _                       => "off",
+    };
+
+    /// <summary>Through the Center spinner, like typing the value (→
+    /// ApplyAccumulatorConfig; data kept). Only while the scale is live.</summary>
+    string? ICaptureSurface.CenterOnScaleReading()
+    {
+        if (_viewMode != "Accumulator" || !page_analysis.IsVisible)
+            return "Not on an accumulator page (iaf / max).";
+        if (!num_accum_center.IsEffectivelyEnabled)
+            return "The center control is unavailable right now.";
+        switch (CurrentScaleHealth())
+        {
+            case ScaleHealthState.Off:    return "The scale isn't reading.";
+            case ScaleHealthState.NoData: return "The scale is reading, but no data is arriving.";
+        }
+        var center = AccumRange.CenterOnReading(AccumRange.For(_accumulatorController.Target), _physicalPressure);
+        num_accum_center.Value = (decimal)center;   // → ValueChanged → apply (no-op if unchanged)
+        return null;
+    }
+
     string ICaptureSurface.RangeOverviewTab => chart_range_overview.Variant.ToName();
 
     int ICaptureSurface.AccumulatorMinCount => _accumMinCount;

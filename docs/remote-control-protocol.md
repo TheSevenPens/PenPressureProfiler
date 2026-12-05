@@ -54,7 +54,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
  "actions": ["capture.toggle", "capture.start", "capture.stop", "clear", "page.show",
              "range.center.increase", "range.center.decrease", "range.width.increase",
              "range.width.decrease", "bucket.increase", "bucket.decrease", "overview.cycle",
-             "page.next", "page.previous"],
+             "page.next", "page.previous", "range.center.toReading"],
  "targets": ["iaf", "max", "response", "timeseries"]}
 
 {"type": "result", "id": "17", "ok": true}
@@ -68,7 +68,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
                  "max": {"center": 250, "width": 500, "min": 0, "max": 500, "bucket": 25,
                          "limits": {"centerMin": 0, "centerMax": 1000, "widthMin": 50, "widthMax": 1000,
                                     "buckets": [5, 10, 25, 50, 100, 200]}}},
- "overview": "zoom", "minCount": 10}
+ "overview": "zoom", "minCount": 10, "scale": "live"}
 ```
 
 - `hello` is sent once per WebSocket connection. `protocol` changes only for
@@ -88,6 +88,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 | `clear`          | The page's Clear: accumulator buckets on iaf / max, all captures on response / time series. **`target` is optional**: omit it (or send `"current"`) to clear whichever capture page is showing, like the Delete key, without switching pages; on any other page (scale, tablet, about, settings) it fails with `ok: false`. With an explicit target it switches to that page first. |
 | `page.show`      | Just switch to the target page (shows the analysis area if another page such as settings is open). |
 | `range.center.increase` / `range.center.decrease` | iaf / max only. **`target` is optional here**: omit it (or send `"current"`) to act on whichever of iaf / max is showing, without switching pages; if neither is showing the command fails (`ok: false`). With an explicit target it switches to that page first, like other commands. Move the accumulator range's center one step (0.5 gf on iaf, 25 gf on max; limits 0–30 / 0–1000 gf), like the Center spinner's arrows. **Keeps the data**: the samples already counted re-sort into the new range, as in the app. |
+| `range.center.toReading` | iaf / max only; `target` optional, as for center. Set the center to the scale's current reading (the live "physical" value), clamped to the center limits and rounded to 0.01 gf (what the Center spinner shows; not snapped to the step, like a typed value). **Only while the scale is live** (`state.scale` is `"live"`: reading, no error, a reading in the last second, the green dot in the app); otherwise `ok: false` ("The scale isn't reading." / "…no data is arriving."). **Keeps the data.** No `steps`. The Stream Deck Center Dial sends it on push. |
 | `range.width.increase` / `range.width.decrease` | Same for the width (1 gf on iaf, 50 gf on max; limits 1–30 / 50–1000 gf). **Keeps the data.** |
 | `bucket.increase` / `bucket.decrease` | iaf / max only; `target` optional, as for center. Select the next larger / smaller bucket size in the picker (iaf 0.1, 0.2, 0.25, 0.5, 1 gf; max 5, 10, 25, 50, 100, 200 gf). **Keeps the data.** |
 | `page.next` / `page.previous` | Takes **no target** (or `"current"`) and **takes `steps`**. Switch to the next / previous main navigation tab from the one showing, in the app's order and wrapping: iaf → max → response → timeseries → scale → tablet → iaf. About and settings aren't in the cycle; from them (they come after tablet in the app) `page.next` goes to iaf and `page.previous` to tablet. Unlike `page.show` (capture pages only), this reaches scale and tablet. Leaving iaf / max stops the accumulator, as with `page.show`. A full turn (`steps` 6) stays put. |
@@ -113,7 +114,7 @@ the center stays where it was put. A setting command at a limit returns
 this change used `range.min.*` / `range.max.*`; those are gone and now return
 "Unknown action".)
 
-The `range.center.*`, `range.width.*` and `bucket.*` actions **take `steps`**:
+The `range.center.increase/decrease`, `range.width.*` and `bucket.*` actions **take `steps`**:
 `steps` 3 is three spinner steps (or three places in the bucket picker) set as
 one value. It stops at the limit, so it only fails (`ok: false`) when the
 setting is already there.
@@ -129,6 +130,11 @@ tab is clicked in the app.
 `state.minCount` is the iaf / max charts' **Min count** filter (0–20): counts
 below it are hidden in the range overview (the table shows every count). Read
 only; set it with the ribbon slider.
+
+`state.scale` is the scale connection, as the dot next to "scale" in the app's
+navigation shows it: `"live"` (reading and data arriving), `"nodata"` (reading
+started, nothing arriving for over a second) or `"off"` (not reading, no COM
+port, or an error). It changes as the dot does.
 
 ### How `capturing` maps to the app
 

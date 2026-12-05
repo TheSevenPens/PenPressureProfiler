@@ -199,6 +199,21 @@ internal sealed class FakeSurface : ICaptureSurface
         return null;
     }
 
+    // Center on the scale's reading: only while the scale is live.
+    public string ScaleStatus { get; set; } = "off";
+    public double ScaleReading;
+    public readonly List<string> CenterOnReadingCalls = [];
+
+    public string? CenterOnScaleReading()
+    {
+        CenterOnReadingCalls.Add(Page);
+        if (ScaleStatus != "live") return "The scale isn't reading.";
+        var c = Accum[Page];
+        Accum[Page] = c with { Center = ScaleReading };
+        Raise();
+        return null;
+    }
+
     // Range overview tab (one setting for both pages).
     public RangeOverviewVariant Overview = RangeOverviewVariant.ZoomStrip;
     public readonly List<string> OverviewCycles = [];
@@ -612,6 +627,59 @@ public class CaptureControlHandlerTests
         Assert.True(Run(CaptureActions.PageNext, "current", CaptureActions.NavPages.Count).Ok);
         Assert.Equal("max", _s.Page);
         Assert.Equal(0, _s.Navigations);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("current")]
+    public void Center_to_reading_acts_on_the_visible_page_when_the_scale_is_live(string? target)
+    {
+        _s.Page = "max"; _s.ScaleStatus = "live"; _s.ScaleReading = 312.4;
+        Assert.True(Run(CaptureActions.CenterToReading, target).Ok);
+        Assert.Equal(["max"], _s.CenterOnReadingCalls);
+        Assert.Equal(312.4, _s.Accum["max"].Center);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Theory]
+    [InlineData("off")]
+    [InlineData("nodata")]
+    public void Center_to_reading_fails_when_the_scale_is_idle(string status)
+    {
+        _s.Page = "iaf"; _s.ScaleStatus = status;
+        var r = Run(CaptureActions.CenterToReading, null);
+        Assert.False(r.Ok);
+        Assert.Equal(5, _s.Accum["iaf"].Center);
+    }
+
+    [Theory]
+    [InlineData("response")]
+    [InlineData("scale")]
+    public void Center_to_reading_fails_off_iaf_and_max_without_navigating(string page)
+    {
+        _s.Page = page; _s.ScaleStatus = "live";
+        var r = Run(CaptureActions.CenterToReading, null);
+        Assert.False(r.Ok);
+        Assert.Contains("needs the iaf or max page", r.Error);
+        Assert.Empty(_s.CenterOnReadingCalls);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Center_to_reading_takes_no_steps_and_is_listed()
+    {
+        _s.Page = "iaf"; _s.ScaleStatus = "live";
+        Assert.False(Run(CaptureActions.CenterToReading, null, 2).Ok);
+        Assert.Empty(_s.CenterOnReadingCalls);
+        Assert.Contains(CaptureActions.CenterToReading, Handler().Info.Actions);
+    }
+
+    [Fact]
+    public void State_reports_the_scale_status()
+    {
+        Assert.Equal("off", (string?)Handler().BuildState()["scale"]);
+        _s.ScaleStatus = "live";
+        Assert.Equal("live", (string?)Handler().BuildState()["scale"]);
     }
 
     [Fact]

@@ -41,6 +41,10 @@ public static class CaptureActions
     public const string BucketUp       = "bucket.increase";
     public const string BucketDown     = "bucket.decrease";
 
+    // Set the center to the scale's current reading (iaf / max; only while the
+    // scale is live, i.e. reading and receiving data).
+    public const string CenterToReading = "range.center.toReading";
+
     // Range overview chart (iaf / max): next tab, Zoom strip → Curve → Minimap → …
     public const string OverviewCycle  = "overview.cycle";
 
@@ -51,7 +55,7 @@ public static class CaptureActions
 
     public static readonly IReadOnlyList<string> All =
         [Toggle, Start, Stop, Clear, ShowPage, CenterUp, CenterDown, WidthUp, WidthDown, BucketUp, BucketDown, OverviewCycle,
-         PageNext, PagePrevious];
+         PageNext, PagePrevious, CenterToReading];
 
     /// <summary>Actions that take a "steps" count (&gt; 1 is refused on the others).</summary>
     public static bool TakesSteps(string action)
@@ -81,7 +85,7 @@ public static class CaptureActions
     /// <summary>Actions that only make sense on iaf / max and may omit the
     /// target (= the visible iaf / max page).</summary>
     public static bool IsAccumulatorPageAction(string action)
-        => AccumulatorAdjustment(action) is not null || action == OverviewCycle;
+        => AccumulatorAdjustment(action) is not null || action is OverviewCycle or CenterToReading;
 
     /// <summary>For an accumulator-setting action: which setting and which way.</summary>
     public static (AccumulatorSetting Setting, int Direction)? AccumulatorAdjustment(string action) => action switch
@@ -146,6 +150,17 @@ public interface ICaptureSurface
     /// a setting already at its limit is an error. Returns an error message, or
     /// null on success.</summary>
     string? AdjustAccumulator(AccumulatorSetting setting, int steps);
+
+    /// <summary>Sets the visible accumulator page's center to the scale's
+    /// current reading (clamped to the limits, through the Center spinner like
+    /// the UI). Only while the scale is live: reading, no error, and a reading
+    /// within <see cref="Model.ScaleHealth.DataTimeout"/> (the green dot).
+    /// Returns an error message, or null on success.</summary>
+    string? CenterOnScaleReading();
+
+    /// <summary>The scale connection, as the navigation's dot shows it: "live",
+    /// "nodata" (reading, but nothing arriving) or "off".</summary>
+    string ScaleStatus { get; }
 
     /// <summary>The iaf / max range overview tab: "zoom", "curve" or "minimap".
     /// One setting, shared by both pages.</summary>
@@ -263,6 +278,10 @@ public sealed class CaptureControlHandler : IControlHandler
             return _surface.AdjustAccumulator(a.Setting, a.Direction * command.Steps) is { } error
                 ? ControlResult.Fail(error) : ControlResult.Success;
 
+        if (action == CaptureActions.CenterToReading)
+            return _surface.CenterOnScaleReading() is { } readingError
+                ? ControlResult.Fail(readingError) : ControlResult.Success;
+
         if (action == CaptureActions.OverviewCycle)
             return _surface.CycleRangeOverview() is { } cycleError
                 ? ControlResult.Fail(cycleError) : ControlResult.Success;
@@ -289,7 +308,8 @@ public sealed class CaptureControlHandler : IControlHandler
     /// <summary>{"page": "...", "capturing": {"iaf": bool, ...},
     /// "accumulator": {"iaf": {"center","width","min","max","bucket",
     ///   "limits": {"centerMin","centerMax","widthMin","widthMax","buckets": [..]}}, "max": {...}},
-    /// "overview": "zoom" | "curve" | "minimap", "minCount": 0–20}. Call on the UI thread.</summary>
+    /// "overview": "zoom" | "curve" | "minimap", "minCount": 0–20,
+    /// "scale": "live" | "nodata" | "off"}. Call on the UI thread.</summary>
     public JsonObject BuildState()
     {
         var capturing = new JsonObject();
@@ -321,6 +341,7 @@ public sealed class CaptureControlHandler : IControlHandler
             ["accumulator"] = accumulator,
             ["overview"] = _surface.RangeOverviewTab,
             ["minCount"] = _surface.AccumulatorMinCount,
+            ["scale"] = _surface.ScaleStatus,
         };
     }
 }

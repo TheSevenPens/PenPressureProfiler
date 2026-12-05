@@ -15,19 +15,34 @@ public enum DialKind { Center, Width, Bucket, Page }
 /// <summary>What the dial's touch strip shows. <see cref="Indicator"/> is the
 /// bar (0–100), null for layouts without one. <see cref="Dimmed"/> = the dial
 /// can't act right now (offline, or not on IAF / Max).</summary>
+public enum DialPush { None, ToggleCoarse, Command }
+
 public sealed record DialFeedback(string Title, string Value, int? Indicator, bool Dimmed);
 
 public static class DialMath
 {
-    /// <summary>Push (or tap) toggles center / width between fine (1 UI step
-    /// per notch) and coarse (this many).</summary>
+    /// <summary>Center / width can step coarse: this many UI steps per notch
+    /// (the dial's Steps setting; push toggles it on the width dial).</summary>
     public const int CoarseFactor = 5;
 
     /// <summary>The app's limit on "steps" per command (ControlProtocol.MaxSteps).</summary>
     public const int MaxSteps = 100;
 
-    /// <summary>Whether push / tap toggles fine / coarse on this dial.</summary>
+    /// <summary>Whether this dial has a fine / coarse Steps setting.</summary>
     public static bool HasCoarse(DialKind dial) => dial is DialKind.Center or DialKind.Width;
+
+    /// <summary>What pushing the dial (or tapping its strip) does: a command to
+    /// send (center → center on the scale's reading), a fine / coarse toggle
+    /// (width), or nothing (bucket, page).</summary>
+    public static DialPush PushAction(DialKind dial) => dial switch
+    {
+        DialKind.Center => DialPush.Command,
+        DialKind.Width  => DialPush.ToggleCoarse,
+        _               => DialPush.None,
+    };
+
+    /// <summary>The command for <see cref="DialPush.Command"/>.</summary>
+    public static string? PushCommand(DialKind dial) => dial == DialKind.Center ? "range.center.toReading" : null;
 
     /// <summary>The command for a dialRotate: action and steps (always ≥ 1), or
     /// null for 0 ticks. All the notches of one event go as one command.</summary>

@@ -29,7 +29,9 @@
     body.is-clear .hint.clear { display: block; }
     body.is-clear .page-row { display: none; }
     /* Dials (Stream Deck +): no page; center / width have a fine / coarse choice. */
-    .dial, .dial-steps, .dial-bucket, .dial-page { display: none; }
+    .dial, .dial-steps, .dial-bucket, .dial-page, .dial-center, .dial-width { display: none; }
+    body.is-dial-center .hint.dial-center { display: block; }
+    body.is-dial-width .hint.dial-width { display: block; }
     body.is-dial .page-row { display: none; }
     body.is-dial .hint.dial { display: block; }
     body.is-dial-steps .dial-steps { display: flex; }
@@ -91,7 +93,12 @@
   <div class="hint dial-steps">Turn to move the value on whichever of IAF or Max
     is showing (dimmed on other pages; it never switches pages). One step is
     0.5 gf / 25 gf for the center and 1 gf / 50 gf for the width (IAF / Max).
-    Push the dial or tap its strip to switch fine / coarse. Keeps the data.</div>
+    Keeps the data.</div>
+  <div class="hint dial-center">Push the dial (or tap its strip) to center the
+    range on the scale's current reading, while the scale is live (green dot in
+    the app: reading, data arriving); otherwise it shows ⚠.</div>
+  <div class="hint dial-width">Push the dial (or tap its strip) to switch fine /
+    coarse.</div>
   <div class="hint dial-bucket">Turn to pick the next smaller / larger bucket size
     on whichever of IAF or Max is showing (dimmed on other pages; it never
     switches pages). Keeps the data.</div>
@@ -133,8 +140,8 @@
         document.body.classList.add('is-clear');
       } else if (actionUuid.includes('.dial.')) {
         const kind = actionUuid.split('.dial.')[1];   // center / width / bucket / page
-        document.body.classList.add('is-dial',
-          kind === 'center' || kind === 'width' ? 'is-dial-steps' : 'is-dial-' + kind);
+        document.body.classList.add('is-dial', 'is-dial-' + kind);
+        if (kind === 'center' || kind === 'width') document.body.classList.add('is-dial-steps');
       }
       showSettings(action.payload.settings || {});
 
