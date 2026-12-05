@@ -342,8 +342,16 @@ with its **IAF (gf)** and **Max (gf)**. It is saved automatically
 - **New pen** (or **N**) finishes the current row, so the next reading starts a
   new one. A new row takes its name from the **Pen** field on the tablet page;
   **double-click** a Pen cell to rename it (Enter keeps, Esc cancels).
-- **Undo** (or **Ctrl+Z**) removes the last recorded reading (this session only).
-- **Copy** puts the table on the clipboard as Markdown, with `—` for empty slots.
+- **Drift-correct** (or **T**) fixes scale drift: after lifting the pen, if the
+  scale doesn't read 0, it subtracts the live scale reading from the **last
+  recorded** reading (e.g. 10.60 − 3.10 = 7.50). Corrected values show in teal
+  with a trailing `*`, and the tooltip shows the sum. Each reading can be
+  corrected **once**: trying again shows *Already drift-corrected*. The result
+  isn't clamped, so a correction bigger than the reading gives a negative value.
+- **Undo** (or **Ctrl+Z**) reverts the last change: a drift correction (back to
+  the recorded value, correctable again), else the last reading (this session only).
+- **Copy** puts the table on the clipboard as Markdown, with `—` for empty slots;
+  corrected values keep their `*`, explained in a line under the table.
 - **Clear all…** deletes every reading after you confirm.
 
 The keys work on the iaf and max pages only, not while typing in a field (the

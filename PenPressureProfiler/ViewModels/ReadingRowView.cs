@@ -14,8 +14,12 @@ public sealed class ReadingRowView : INotifyPropertyChanged
     {
         Index     = row.Index;
         Pen       = row.Pen;
-        IafText   = ReadingsLog.Format(ReadingKind.Iaf, row.Iaf);
-        MaxText   = ReadingsLog.Format(ReadingKind.Max, row.Max);
+        IafText      = ReadingsLog.FormatValue(row, ReadingKind.Iaf);
+        MaxText      = ReadingsLog.FormatValue(row, ReadingKind.Max);
+        IafCorrected = row.IsCorrected(ReadingKind.Iaf);
+        MaxCorrected = row.IsCorrected(ReadingKind.Max);
+        IafTip       = ReadingsLog.CorrectionNote(row, ReadingKind.Iaf);
+        MaxTip       = ReadingsLog.CorrectionNote(row, ReadingKind.Max);
         IsCurrent = isCurrent;
     }
 
@@ -24,6 +28,11 @@ public sealed class ReadingRowView : INotifyPropertyChanged
     public string Pen       { get; }
     public string IafText   { get; }
     public string MaxText   { get; }
+    /// <summary>Drift-corrected values are drawn in their own colour, with the sum as a tooltip.</summary>
+    public bool    IafCorrected { get; }
+    public bool    MaxCorrected { get; }
+    public string? IafTip       { get; }
+    public string? MaxTip       { get; }
     /// <summary>The row the next reading may go in (marked ▸).</summary>
     public bool   IsCurrent { get; }
     public string Marker    => IsCurrent ? "▸" : "";

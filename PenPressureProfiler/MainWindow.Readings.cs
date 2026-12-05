@@ -9,7 +9,7 @@ namespace PenPressureProfiler;
 
 // READINGS pane on the iaf / max pages: a log of per-pen IAF and max-pressure
 // readings taken from the live scale (Model/ReadingsLog). RecordReading,
-// NewPenReading and UndoReading return null on success or a short reason, so
+// NewPenReading, DriftCorrectReading and UndoReading return null on success or a short reason, so
 // a remote action can call them later just like the buttons and hotkeys do.
 public partial class MainWindow
 {
@@ -39,7 +39,16 @@ public partial class MainWindow
             return ReadingsNote("Scale not live — not recorded.");
 
         var row = _readings.Record(kind, _physicalPressure, _metadata.Pen);
-        _readingFlash = (row.Index, kind);
+        FlashReading(row.Index, kind);
+        ReadingsChanged();
+        ReadingsNote(null);
+        return null;
+    }
+
+    /// <summary>Highlights a cell for about a second (applied by RefreshReadingsTable).</summary>
+    private void FlashReading(int rowIndex, ReadingKind kind)
+    {
+        _readingFlash = (rowIndex, kind);
         _readingFlashTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (_, _) =>
         {
             _readingFlashTimer!.Stop();
@@ -49,10 +58,6 @@ public partial class MainWindow
         });
         _readingFlashTimer.Stop();
         _readingFlashTimer.Start();
-
-        ReadingsChanged();
-        ReadingsNote(null);
-        return null;
     }
 
     /// <summary>Finishes the current row: the next reading starts a new one.</summary>
@@ -65,13 +70,35 @@ public partial class MainWindow
         return null;
     }
 
-    /// <summary>Removes the last recorded reading.</summary>
+    /// <summary>Drift correction: subtracts the live scale reading (pen lifted,
+    /// scale drifted off zero) from the most recently recorded reading. Once per
+    /// reading; Undo reverts it. Only while the scale is live, like Record.</summary>
+    private string? DriftCorrectReading()
+    {
+        if (ActiveReadingKind() is null)
+            return ReadingsNote("Not on an accumulator page (iaf / max).");
+        if (_readings.LastRecorded is not { } last)
+            return ReadingsNote("Nothing to drift-correct.");
+        if (last.Row.IsCorrected(last.Kind))
+            return ReadingsNote("Already drift-corrected.");
+        if (CurrentScaleHealth() != ScaleHealthState.Live)
+            return ReadingsNote("Scale not live — not corrected.");
+
+        if (_readings.DriftCorrect(_physicalPressure) != DriftCorrectResult.Applied)
+            return ReadingsNote("Already drift-corrected.");
+        FlashReading(last.Row.Index, last.Kind);
+        ReadingsChanged();
+        ReadingsNote(ReadingsLog.CorrectionNote(last.Row, last.Kind));
+        return null;
+    }
+
+    /// <summary>Undoes the last reading, or the last drift correction.</summary>
     private string? UndoReading()
     {
-        if (_readings.Undo() is null) return ReadingsNote("Nothing to undo.");
+        if (_readings.Undo() is not { } undone) return ReadingsNote("Nothing to undo.");
         _readingFlash = null;
         ReadingsChanged();
-        ReadingsNote(null);
+        ReadingsNote(undone.WasCorrection ? "Drift correction undone." : null);
         return null;
     }
 
@@ -127,7 +154,7 @@ public partial class MainWindow
         return text;
     }
 
-    // ── Hotkeys (iaf / max): Enter = Record, N = New pen, Ctrl+Z = Undo ─────
+    // ── Hotkeys (iaf / max): Enter = Record, N = New pen, T = Drift-correct, Ctrl+Z = Undo
 
     /// <summary>Handles the READINGS hotkeys; false when the key isn't one of
     /// them here. Same guards as Space / Delete (see OnWindowKeyDown).</summary>
@@ -137,6 +164,7 @@ public partial class MainWindow
         {
             (Key.Enter, KeyModifiers.None)    => RecordReading,
             (Key.N,     KeyModifiers.None)    => NewPenReading,
+            (Key.T,     KeyModifiers.None)    => DriftCorrectReading,
             (Key.Z,     KeyModifiers.Control) => UndoReading,
             _ => null,
         };
@@ -154,6 +182,7 @@ public partial class MainWindow
     private void btn_readings_record_Click(object? sender, RoutedEventArgs e) => RecordReading();
     private void btn_readings_newpen_Click(object? sender, RoutedEventArgs e) => NewPenReading();
     private void btn_readings_undo_Click(object? sender, RoutedEventArgs e)   => UndoReading();
+    private void btn_readings_drift_Click(object? sender, RoutedEventArgs e)  => DriftCorrectReading();
 
     private async void btn_readings_copy_Click(object? sender, RoutedEventArgs e)
     {

@@ -159,6 +159,118 @@ public class ReadingsLogTests
     }
 
     [Fact]
+    public void DriftCorrect_subtracts_once_from_the_last_reading()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 10.6, "A");
+        Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(3.1));
+
+        var row = log.Rows[0];
+        Assert.Equal(10.6, row.Iaf);              // as recorded
+        Assert.Equal(3.1, row.IafOffset);
+        Assert.Equal(7.5, row.Value(ReadingKind.Iaf));
+        Assert.True(row.IsCorrected(ReadingKind.Iaf));
+        Assert.Equal("Drift-corrected: 10.60 − 3.10 = 7.50", ReadingsLog.CorrectionNote(row, ReadingKind.Iaf));
+
+        // A second correction is refused and changes nothing.
+        Assert.Equal(DriftCorrectResult.AlreadyCorrected, log.DriftCorrect(1.0));
+        Assert.Equal(7.5, row.Value(ReadingKind.Iaf));
+    }
+
+    [Fact]
+    public void DriftCorrect_applies_to_the_most_recent_reading_and_rounds_by_kind()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 1.5, "A");
+        log.Record(ReadingKind.Max, 412.3, "A");
+        log.DriftCorrect(2.04);                   // Max: offset to 0.1 gf
+        var row = log.Rows[0];
+        Assert.False(row.IsCorrected(ReadingKind.Iaf));
+        Assert.Equal(2.0, row.MaxOffset);
+        Assert.Equal(410.3, row.Value(ReadingKind.Max));
+    }
+
+    [Fact]
+    public void DriftCorrect_with_nothing_recorded_and_negative_results()
+    {
+        var log = new ReadingsLog();
+        Assert.Equal(DriftCorrectResult.NothingToCorrect, log.DriftCorrect(1));
+        log.Record(ReadingKind.Iaf, 1.0, "A");
+        log.DriftCorrect(3.1);                    // not clamped
+        Assert.Equal(-2.1, log.Rows[0].Value(ReadingKind.Iaf));
+    }
+
+    [Fact]
+    public void Undo_reverts_a_correction_then_removes_the_reading()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 10.6, "A");
+        log.DriftCorrect(3.1);
+
+        var u = log.Undo();
+        Assert.True(u!.Value.WasCorrection);
+        Assert.Equal("1|A|10.6|-", Snap(log)[0]);
+        Assert.False(log.Rows[0].IsCorrected(ReadingKind.Iaf));
+        Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(0.5));   // correctable again
+        Assert.Equal(10.1, log.Rows[0].Value(ReadingKind.Iaf));
+
+        log.Undo(); log.Undo();
+        Assert.Empty(log.Rows);
+    }
+
+    [Fact]
+    public void After_undoing_a_later_reading_the_corrected_one_stays_corrected()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 10.6, "A");
+        log.DriftCorrect(3.1);
+        log.Record(ReadingKind.Max, 300, "A");
+        log.Undo();                                // removes the Max
+        Assert.Equal(DriftCorrectResult.AlreadyCorrected, log.DriftCorrect(1));
+    }
+
+    [Fact]
+    public void Markdown_marks_corrected_values_and_adds_a_footnote()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 10.6, "A");
+        log.DriftCorrect(3.1);
+        log.Record(ReadingKind.Max, 400, "A");
+        Assert.Equal(
+            "| # | Pen | IAF (gf) | Max (gf) |\n" +
+            "|---|---|--:|--:|\n" +
+            "| 1 | A | 7.50* | 400.0 |\n" +
+            "\n" +
+            "* drift-corrected: scale reading after lifting the pen was subtracted.\n",
+            log.ToMarkdown());
+    }
+
+    [Fact]
+    public void Corrections_survive_save_and_load_and_old_files_still_load()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"readings-{Guid.NewGuid():N}.json");
+        try
+        {
+            var log = new ReadingsLog();
+            log.Record(ReadingKind.Iaf, 10.6, "A");
+            log.DriftCorrect(3.1);
+            log.Save(path);
+
+            var back = ReadingsLog.Load(path);
+            Assert.Equal(10.6, back.Rows[0].Iaf);
+            Assert.Equal(3.1, back.Rows[0].IafOffset);
+            Assert.Equal(7.5, back.Rows[0].Value(ReadingKind.Iaf));
+
+            // A file written before drift correction existed.
+            File.WriteAllText(path, """{ "rows": [ { "pen": "B", "iaf": 1.25, "max": null, "closed": false } ] }""");
+            var old = ReadingsLog.Load(path);
+            Assert.Equal(1.25, old.Rows[0].Value(ReadingKind.Iaf));
+            Assert.False(old.Rows[0].IsCorrected(ReadingKind.Iaf));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Load_of_a_missing_or_corrupt_file_is_empty()
     {
         var path = Path.Combine(Path.GetTempPath(), $"readings-{Guid.NewGuid():N}.json");

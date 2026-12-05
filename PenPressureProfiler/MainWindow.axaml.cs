@@ -1493,7 +1493,8 @@ public partial class MainWindow : Window
         ("Delete / Backspace", "Clear: accumulator buckets on iaf / max; all captures on response / time series"),
         ("Enter",              "Record the live scale reading into READINGS (IAF on iaf, Max on max)"),
         ("N",                  "New pen: the next reading starts a new READINGS row (iaf / max)"),
-        ("Ctrl+Z",             "Undo the last READINGS reading (iaf / max)"),
+        ("T",                  "Drift-correct the last READINGS reading: subtract the live scale reading, once (iaf / max)"),
+        ("Ctrl+Z",             "Undo the last READINGS reading or drift correction (iaf / max)"),
     ];
 
     /// <summary>Fills the Settings page's keyboard-shortcut table from CaptureHotkeys.</summary>
@@ -1528,7 +1529,7 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (TryReadingsHotkey(e)) return;   // Enter / N / Ctrl+Z on iaf / max (MainWindow.Readings.cs)
+        if (TryReadingsHotkey(e)) return;   // Enter / N / T / Ctrl+Z on iaf / max (MainWindow.Readings.cs)
         if (e.KeyModifiers != KeyModifiers.None) return;
         if (e.Key is not (Key.Space or Key.Delete or Key.Back)) return;
         if (IsKeyboardEntryFocused()) return;

@@ -637,9 +637,12 @@
                                                         ToolTip.Tip="Record the live scale reading: IAF on the iaf page, Max on the max page. (Enter)"/>
                                                 <Button Content="New pen" Click="btn_readings_newpen_Click" Margin="0,0,6,6"
                                                         ToolTip.Tip="Finish this row: the next reading starts a new row, named from the Pen field on the tablet page. (N)"/>
+                                                <Button x:Name="btn_readings_drift" Content="Drift-correct"
+                                                        Click="btn_readings_drift_Click" Margin="0,0,6,6"
+                                                        ToolTip.Tip="Subtract the live scale reading (pen lifted) from the last recorded reading, to cancel scale drift. Once per reading; Undo reverts it. (T)"/>
                                                 <Button x:Name="btn_readings_undo" Content="Undo"
                                                         Click="btn_readings_undo_Click" Margin="0,0,6,6"
-                                                        ToolTip.Tip="Remove the last recorded reading. (Ctrl+Z)"/>
+                                                        ToolTip.Tip="Undo the last reading, or the last drift correction. (Ctrl+Z)"/>
                                                 <Button Content="Copy" Click="btn_readings_copy_Click" Margin="0,0,6,6"
                                                         ToolTip.Tip="Copy the readings as a Markdown table."/>
                                                 <Button x:Name="btn_readings_clear" Content="Clear all…" Margin="0,0,0,6"
@@ -708,6 +711,11 @@
                                                         <Setter Property="TextAlignment" Value="Right"/>
                                                         <Setter Property="Foreground"    Value="{DynamicResource PrimaryTextBrush}"/>
                                                     </Style>
+                                                    <!-- Drift-corrected value: own colour (and a trailing *). -->
+                                                    <Style Selector="TextBlock.readings-value.corrected">
+                                                        <Setter Property="Foreground" Value="{DynamicResource ReadingsCorrectedBrush}"/>
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    </Style>
                                                 </ListBox.Styles>
                                                 <ListBox.ItemTemplate>
                                                     <DataTemplate x:DataType="vm:ReadingRowView">
@@ -733,11 +741,15 @@
                                                                          KeyDown="readings_pen_KeyDown"
                                                                          LostFocus="readings_pen_LostFocus"/>
                                                             </Panel>
-                                                            <Border Grid.Column="2" Classes="readings-cell" Classes.flash="{Binding IafFlash}">
-                                                                <TextBlock Classes="readings-value" Text="{Binding IafText}"/>
+                                                            <Border Grid.Column="2" Classes="readings-cell" Classes.flash="{Binding IafFlash}"
+                                                                    ToolTip.Tip="{Binding IafTip}">
+                                                                <TextBlock Classes="readings-value" Classes.corrected="{Binding IafCorrected}"
+                                                                           Text="{Binding IafText}"/>
                                                             </Border>
-                                                            <Border Grid.Column="3" Classes="readings-cell" Classes.flash="{Binding MaxFlash}">
-                                                                <TextBlock Classes="readings-value" Text="{Binding MaxText}"/>
+                                                            <Border Grid.Column="3" Classes="readings-cell" Classes.flash="{Binding MaxFlash}"
+                                                                    ToolTip.Tip="{Binding MaxTip}">
+                                                                <TextBlock Classes="readings-value" Classes.corrected="{Binding MaxCorrected}"
+                                                                           Text="{Binding MaxText}"/>
                                                             </Border>
                                                         </Grid>
                                                     </DataTemplate>
