@@ -228,6 +228,23 @@ internal sealed class FakeSurface : ICaptureSurface
         return null;
     }
 
+    // READINGS: records what the handler asked for.
+    public readonly List<(string Call, string Page)> ReadingCalls = [];
+    public double? Crossing;
+    public string? ReadingError;
+
+    public (string? Error, double? Value, string? Kind, int? Card) RecordReading(bool crossing)
+    {
+        ReadingCalls.Add((crossing ? "record.crossing" : "record.scale", Page));
+        if (ReadingError is not null) return (ReadingError, null, null, null);
+        if (crossing)
+            return Crossing is { } cx ? (null, cx, Page, 1) : ("No crossing value right now — not recorded.", null, null, null);
+        return ScaleStatus == "live" ? (null, ScaleReading, Page, 1) : ("Scale not live — not recorded.", null, null, null);
+    }
+    public string? NewReadingCard()      { ReadingCalls.Add(("newCard", Page)); return ReadingError; }
+    public string? DriftCorrectReading() { ReadingCalls.Add(("drift", Page)); return ReadingError; }
+    public string? UndoReading()         { ReadingCalls.Add(("undo", Page)); return ReadingError; }
+
     public event EventHandler? StateChanged;
     public void Raise() => StateChanged?.Invoke(this, EventArgs.Empty);
 }
@@ -910,5 +927,106 @@ public class RemoteControlSettingsTests
             Assert.Equal(47820, loaded.EffectiveRemoteControlPort);
         }
         finally { File.Delete(path); }
+    }
+}
+
+public class ReadingsRemoteTests
+{
+    private readonly FakeSurface _s = new() { Page = CaptureTargets.Iaf };
+    private CaptureControlHandler Handler() => new(_s, new InlineInvoker(), "PPP", "1.0");
+    private ControlResult Run(string action, string? target = null, string? source = null)
+        => Handler().Execute(new ControlCommand("1", action, target, 1, source));
+
+    [Fact]
+    public void Parses_source()
+    {
+        var m = ControlProtocol.Parse("""{"action":"readings.record","source":" crossing "}""");
+        Assert.True(m.IsValid);
+        Assert.Equal("crossing", m.Command!.Source);
+        Assert.Null(ControlProtocol.Parse("""{"action":"readings.record"}""").Command!.Source);
+        Assert.Equal("\"source\" must be a string.", ControlProtocol.Parse("""{"action":"readings.record","source":3}""").Error);
+    }
+
+    [Fact]
+    public void Result_carries_data()
+    {
+        var json = ControlProtocol.Result("9", ControlResult.WithData(new System.Text.Json.Nodes.JsonObject { ["value"] = 7.5 }));
+        Assert.Equal("""{"type":"result","id":"9","ok":true,"data":{"value":7.5}}""", json);
+    }
+
+    [Fact]
+    public void Record_scale_by_default_returns_the_value()
+    {
+        _s.ScaleStatus = "live"; _s.ScaleReading = 10.6;
+        var r = Run(CaptureActions.ReadingsRecord);
+        Assert.True(r.Ok);
+        Assert.Equal(("record.scale", "iaf"), _s.ReadingCalls.Single());
+        Assert.Equal(10.6, (double)r.Data!["value"]!);
+        Assert.Equal("iaf", (string?)r.Data["kind"]);
+        Assert.Equal("scale", (string?)r.Data["source"]);
+    }
+
+    [Fact]
+    public void Record_crossing_uses_the_crossing_and_reports_when_there_is_none()
+    {
+        _s.Crossing = 7.46;
+        var r = Run(CaptureActions.ReadingsRecord, source: "crossing");
+        Assert.True(r.Ok);
+        Assert.Equal("crossing", (string?)r.Data!["source"]);
+        Assert.Equal(7.46, (double)r.Data["value"]!);
+
+        _s.Crossing = null;
+        r = Run(CaptureActions.ReadingsRecord, source: "CROSSING");
+        Assert.False(r.Ok);
+        Assert.Equal("No crossing value right now — not recorded.", r.Error);
+    }
+
+    [Fact]
+    public void Record_failures_come_back_as_errors()
+    {
+        _s.ScaleStatus = "off";
+        Assert.Equal("Scale not live — not recorded.", Run(CaptureActions.ReadingsRecord, source: "scale").Error);
+        _s.ReadingError = "IAF already recorded on this card — press N for a new card.";
+        Assert.Equal(_s.ReadingError, Run(CaptureActions.ReadingsRecord).Error);
+    }
+
+    [Fact]
+    public void Unknown_or_misplaced_source_is_refused()
+    {
+        Assert.StartsWith("Unknown source \"pen\"", Run(CaptureActions.ReadingsRecord, source: "pen").Error);
+        Assert.Equal("\"readings.undo\" doesn't take \"source\".", Run(CaptureActions.ReadingsUndo, source: "scale").Error);
+        Assert.Empty(_s.ReadingCalls);
+    }
+
+    [Fact]
+    public void Readings_actions_need_iaf_or_max_and_never_switch_pages()
+    {
+        _s.Page = CaptureTargets.Response;
+        var r = Run(CaptureActions.ReadingsNewCard);
+        Assert.False(r.Ok);
+        Assert.Contains("iaf or max", r.Error);
+        Assert.Empty(_s.ReadingCalls);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Theory]
+    [InlineData(CaptureActions.ReadingsNewCard, "newCard")]
+    [InlineData(CaptureActions.ReadingsDriftCorrect, "drift")]
+    [InlineData(CaptureActions.ReadingsUndo, "undo")]
+    public void NewCard_drift_and_undo_call_the_window(string action, string call)
+    {
+        _s.Page = CaptureTargets.Max;
+        Assert.True(Run(action).Ok);
+        Assert.Equal((call, "max"), _s.ReadingCalls.Single());
+
+        _s.ReadingError = "Nothing to undo.";
+        Assert.Equal("Nothing to undo.", Run(action).Error);
+    }
+
+    [Fact]
+    public void Readings_actions_are_advertised()
+    {
+        foreach (var a in new[] { "readings.record", "readings.newCard", "readings.driftCorrect", "readings.undo" })
+            Assert.Contains(a, Handler().Info.Actions);
     }
 }

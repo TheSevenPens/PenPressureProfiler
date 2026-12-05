@@ -20,6 +20,14 @@ public sealed class PenPressureActions
     public const string PageUuid    = PluginUuid + ".page";
     public const string AdjustUuid  = PluginUuid + ".adjust";
     public const string OverviewUuid = PluginUuid + ".overview";
+    // READINGS: record into the current reading card (IAF on IAF, Max on Max).
+    public const string RecordScaleUuid    = PluginUuid + ".record.scale";
+    public const string RecordCrossingUuid = PluginUuid + ".record.crossing";
+
+    private static bool IsRecord(string? action) => action is RecordScaleUuid or RecordCrossingUuid;
+
+    /// <summary>How long a Record key shows the value it recorded.</summary>
+    private static readonly TimeSpan RecordedTitleTime = TimeSpan.FromSeconds(2);
     // Dials (Stream Deck +). Each is its own action, so any can go on any dial.
     public const string DialCenterUuid = PluginUuid + ".dial.center";
     public const string DialWidthUuid  = PluginUuid + ".dial.width";
@@ -75,6 +83,8 @@ public sealed class PenPressureActions
         public bool Coarse { get; set; }
         /// <summary>The dial's touch strip as last sent (JSON), so unchanged state isn't re-sent.</summary>
         public string? ShownFeedback { get; set; }
+        /// <summary>Record keys: showing the recorded value until then (UTC).</summary>
+        public DateTime ShowValueUntil { get; set; }
         /// <summary>What the key shows now, so unchanged state isn't re-sent.</summary>
         public (bool Connected, bool On, string Title, string Image)? Shown { get; set; }
     }
@@ -93,7 +103,9 @@ public sealed class PenPressureActions
         // from the manifest.
         foreach (var name in new[] { "key-capture-offline", "key-clear-offline", "key-page-offline",
                                      "key-adjust-up", "key-adjust-down", "key-adjust-up-offline", "key-adjust-down-offline",
-                                     "key-overview", "key-overview-offline" })
+                                     "key-overview", "key-overview-offline",
+                                     "key-record-scale", "key-record-scale-offline",
+                                     "key-record-crossing", "key-record-crossing-offline" })
             _images[name] = SvgDataUri(Path.Combine(pluginDir, "imgs", name + ".svg"));
 
         _sd.EventReceived += OnEventAsync;
@@ -158,6 +170,12 @@ public sealed class PenPressureActions
         // keyDown carries the current settings too; trust them over our cache.
         ReadSettings(key, e.Settings);
 
+        if (IsRecord(key.Action))
+        {
+            await OnRecordKeyAsync(key);
+            return;
+        }
+
         if (!_app.IsConnected)
         {
             await _sd.ShowAlertAsync(key.Context);
@@ -212,6 +230,48 @@ public sealed class PenPressureActions
             await _sd.ShowOkAsync(key.Context);
         }
         // Other keys repaint when the app broadcasts its new state.
+    }
+
+    /// <summary>Record Scale / Record Crossing: records into the current reading
+    /// card on whichever of IAF / Max is showing (never switches pages). The
+    /// key shows the recorded value for a moment; ⚠ when the app refuses (scale
+    /// not live, no crossing, that value already on the card).</summary>
+    private async Task OnRecordKeyAsync(Key key)
+    {
+        if (!_app.IsConnected || CurrentAccumPage() is null)
+        {
+            await _sd.ShowAlertAsync(key.Context);
+            return;
+        }
+        var source = key.Action == RecordCrossingUuid ? "crossing" : "scale";
+        var result = await _app.SendCommandAsync("readings.record", null, source: source);
+        if (!result.Ok)
+        {
+            await _sd.LogAsync($"readings.record ({source}) failed: {result.Error}");
+            await _sd.ShowAlertAsync(key.Context);
+            return;
+        }
+
+        string text = RecordedTitle(result.Data);
+        key.ShowValueUntil = DateTime.UtcNow + RecordedTitleTime;
+        await _renderLock.WaitAsync();
+        try
+        {
+            key.Shown = null;   // repaint normally afterwards
+            await _sd.SetTitleAsync(key.Context, text);
+        }
+        finally { _renderLock.Release(); }
+        await _sd.ShowOkAsync(key.Context);
+
+        _ = Task.Delay(RecordedTitleTime + TimeSpan.FromMilliseconds(50)).ContinueWith(_ => RenderAsync(key));
+    }
+
+    /// <summary>"10.60" (IAF) / "412.0" (Max) from a readings.record result.</summary>
+    internal static string RecordedTitle(JsonObject? data)
+    {
+        if (data?["value"] is not JsonValue v || !v.TryGetValue<double>(out var value)) return "OK";
+        bool max = (data["kind"] as JsonValue)?.ToString() == "max";
+        return value.ToString(max ? "F1" : "F2", CultureInfo.InvariantCulture);
     }
 
     /// <summary>A dial turned: all of the event's notches go to the app as one
@@ -304,7 +364,20 @@ public sealed class PenPressureActions
             };
 
             string title, image;   // image "" = manifest image
-            if (key.Action == AdjustUuid)
+            if (IsRecord(key.Action))
+            {
+                // Leave the recorded value up for its moment.
+                if (DateTime.UtcNow < key.ShowValueUntil) return;
+                bool crossing = key.Action == RecordCrossingUuid;
+                var page = connected ? CurrentAccumPage() : null;
+                string what = crossing ? "Crossing" : "Scale";
+                title = page is not null
+                    ? $"Rec {Targets[page].Short}\n{what}"
+                    : $"Rec {what}\n{(connected ? "–" : "offline")}";
+                var img = crossing ? "key-record-crossing" : "key-record-scale";
+                image = page is null ? img + "-offline" : "";
+            }
+            else if (key.Action == AdjustUuid)
             {
                 // The visible IAF / Max page's value; dimmed with "–" elsewhere.
                 var (field, label) = Settings[key.Setting];
@@ -392,7 +465,8 @@ public sealed class PenPressureActions
         });
 
     private static bool IsOurs(string? action)
-        => action is CaptureUuid or ClearUuid or PageUuid or AdjustUuid or OverviewUuid || DialOf(action) is not null;
+        => action is CaptureUuid or ClearUuid or PageUuid or AdjustUuid or OverviewUuid || IsRecord(action)
+           || DialOf(action) is not null;
 
     /// <summary>Reads a key's settings, falling back to defaults. Returns false
     /// if any value was missing/invalid (so the defaults should be saved).</summary>
@@ -402,8 +476,8 @@ public sealed class PenPressureActions
 
         var t = Str(settings, "target");
         bool complete;
-        // Overview keys have no settings: they follow the visible IAF / Max page.
-        if (key.Action == OverviewUuid) return true;
+        // Overview and Record keys have no settings: they follow the visible IAF / Max page.
+        if (key.Action == OverviewUuid || IsRecord(key.Action)) return true;
         // Dials: just the fine / coarse choice (center / width); false if unset.
         if (DialOf(key.Action) is { } dial)
         {
@@ -453,6 +527,7 @@ public sealed class PenPressureActions
     {
         AdjustUuid   => new JsonObject { ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" },
         OverviewUuid => new JsonObject(),
+        RecordScaleUuid or RecordCrossingUuid => new JsonObject(),
         DialCenterUuid or DialWidthUuid => new JsonObject { ["coarse"] = key.Coarse },
         DialBucketUuid or DialPageUuid  => new JsonObject(),
         ClearUuid    => new JsonObject(),

@@ -28,6 +28,10 @@
     .clear { display: none; }
     body.is-clear .hint.clear { display: block; }
     body.is-clear .page-row { display: none; }
+    .record-scale, .record-crossing { display: none; }
+    body.is-record .page-row { display: none; }
+    body.is-record-scale .hint.record-scale { display: block; }
+    body.is-record-crossing .hint.record-crossing { display: block; }
     /* Dials (Stream Deck +): no page; center / width have a fine / coarse choice. */
     .dial, .dial-steps, .dial-bucket, .dial-page, .dial-center, .dial-width { display: none; }
     body.is-dial-center .hint.dial-center { display: block; }
@@ -82,6 +86,17 @@
     showing, like the app's Delete key: the accumulator buckets on IAF / Max, all
     captures on Response / Time Series. The key shows that page; it's dimmed on
     other pages and never switches pages.</div>
+  <!-- Record keys only (no settings) -->
+  <div class="hint record-scale" style="margin-left: 12px">Records the scale's live
+    reading into the current reading card on whichever of IAF or Max is showing
+    (IAF on IAF, Max on Max), like Enter in the app. Only while the scale is live.
+    The key briefly shows the value; ⚠ when the app refuses (e.g. that value is
+    already on the card). Dimmed on other pages; it never switches pages.</div>
+  <div class="hint record-crossing" style="margin-left: 12px">Records the range
+    overview's 50% crossing value into the current reading card on whichever of
+    IAF or Max is showing, like Shift+Enter in the app. Only when the chart shows
+    a crossing. The key briefly shows the value; ⚠ when there's none or the
+    value is already on the card. Dimmed on other pages; it never switches pages.</div>
   <!-- Dials only -->
   <div class="row dial-steps">
     <label for="coarse">Steps</label>
@@ -138,6 +153,10 @@
         document.body.classList.add('is-overview');
       } else if (actionUuid.endsWith('.clear')) {
         document.body.classList.add('is-clear');
+      } else if (actionUuid.endsWith('.record.scale')) {
+        document.body.classList.add('is-record', 'is-record-scale');
+      } else if (actionUuid.endsWith('.record.crossing')) {
+        document.body.classList.add('is-record', 'is-record-crossing');
       } else if (actionUuid.includes('.dial.')) {
         const kind = actionUuid.split('.dial.')[1];   // center / width / bucket / page
         document.body.classList.add('is-dial', 'is-dial-' + kind);
@@ -187,7 +206,7 @@
 
     function saveSettings() {
       const cl = document.body.classList;
-      if (cl.contains('is-overview') || cl.contains('is-clear')
+      if (cl.contains('is-overview') || cl.contains('is-clear') || cl.contains('is-record')
           || (cl.contains('is-dial') && !cl.contains('is-dial-steps'))) return;   // no settings
       const payload = cl.contains('is-adjust')
         ? { setting: $('setting').value, direction: $('direction').value }

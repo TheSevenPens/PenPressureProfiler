@@ -18,8 +18,10 @@ public sealed class ReadingCardView : INotifyPropertyChanged
         MaxText      = ReadingsLog.FormatValue(card, ReadingKind.Max);
         IafCorrected = card.IsCorrected(ReadingKind.Iaf);
         MaxCorrected = card.IsCorrected(ReadingKind.Max);
-        IafTip       = ReadingsLog.CorrectionNote(card, ReadingKind.Iaf);
-        MaxTip       = ReadingsLog.CorrectionNote(card, ReadingKind.Max);
+        IafCrossing  = card.Source(ReadingKind.Iaf) == ReadingSource.Crossing;
+        MaxCrossing  = card.Source(ReadingKind.Max) == ReadingSource.Crossing;
+        IafTip       = Tip(card, ReadingKind.Iaf);
+        MaxTip       = Tip(card, ReadingKind.Max);
         _isCurrent   = isCurrent;
     }
 
@@ -35,6 +37,17 @@ public sealed class ReadingCardView : INotifyPropertyChanged
     public bool    MaxCorrected { get; }
     public string? IafTip       { get; }
     public string? MaxTip       { get; }
+    /// <summary>The value came from the 50% crossing (small "c" marker).</summary>
+    public bool    IafCrossing  { get; }
+    public bool    MaxCrossing  { get; }
+
+    /// <summary>The source and drift-correction notes, one per line, or null.</summary>
+    private static string? Tip(ReadingCard card, ReadingKind kind)
+    {
+        var lines = new[] { ReadingsLog.SourceNote(card, kind), ReadingsLog.CorrectionNote(card, kind) }
+            .Where(s => s is not null).ToArray();
+        return lines.Length == 0 ? null : string.Join("\n", lines);
+    }
     private bool _isCurrent;
     /// <summary>The card readings go in (accent border). Changes in place when
     /// another card is clicked, so a double-click lands on the same card.</summary>

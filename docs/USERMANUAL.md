@@ -343,6 +343,19 @@ restarts.
   this card — press N for a new card*. It only records while the scale is live
   (reading, no error, a reading in the last second); otherwise it shows
   *Scale not live — not recorded*. The value just recorded flashes briefly.
+- **Record crossing** (or **Shift+Enter**) records the range overview's **50%
+  crossing value** instead — the `≈ x gf` the chart header shows, where % over
+  first rises through 50% (same counts and Min count filter as the chart). Same
+  rules as Record (current card, no overwrite, rounding), but the scale needn't
+  be live; with no crossing showing you get *No crossing value right now — not
+  recorded*. Such values carry a small **c** after them, and the tooltip says
+  *From the 50% crossing value*.
+- The **⋯** button at the top right of a card opens a menu:
+  - **Duplicate** inserts a copy right after it (ID, values, drift corrections
+    and crossing marks included) and makes the copy current.
+  - **Delete** removes the card at once, with no confirmation: *Card #n deleted
+    — Ctrl+Z to undo*. If it was current, the next card becomes current (the
+    previous one if it was the last).
 - **Double-click the ID** to edit it (Enter keeps, Esc cancels), on any card,
   with or without readings.
 - **Drift-correct** (or **T**) fixes scale drift: after lifting the pen, if the
@@ -353,10 +366,12 @@ restarts.
   isn't clamped, so a correction bigger than the reading gives a negative value.
 - **Undo** (or **Ctrl+Z**) reverts the last change, newest first: a drift
   correction (back to the recorded value, correctable again), a recorded value,
-  or a new card (removing it). This session only; ID edits aren't undone.
+  a new or duplicated card (removing it), or a deleted card (back in its place,
+  made current). This session only; ID edits aren't undone.
 - **Copy** puts the cards on the clipboard as a Markdown table (`# | ID | IAF |
   Max`), with `—` for empty values; corrected values keep their `*`, explained
-  in a line under the table.
+  in a line under the table. Crossing values are marked `(c)`, with the footnote
+  *(c) = 50% crossing value from the accumulator.*
 - **Clear all…** deletes every card after you confirm.
 
 A readings file from the earlier table version is converted on load: each row

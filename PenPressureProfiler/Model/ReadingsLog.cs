@@ -8,6 +8,10 @@ namespace PenPressureProfiler.Model;
 /// <summary>Which slot a recorded reading goes in.</summary>
 public enum ReadingKind { Iaf, Max }
 
+/// <summary>Where a recorded value came from: the live scale reading, or the
+/// accumulator's 50% crossing (as the range overview shows it).</summary>
+public enum ReadingSource { Scale, Crossing }
+
 /// <summary>Outcome of <see cref="ReadingsLog.Record"/>.</summary>
 public enum RecordResult { Recorded, SlotFilled }
 
@@ -36,6 +40,12 @@ public sealed class ReadingCard
     [JsonPropertyName("iafOffset")] public double? IafOffset { get; set; }
     /// <summary>Scale reading subtracted from <see cref="Max"/>, or null if not corrected.</summary>
     [JsonPropertyName("maxOffset")] public double? MaxOffset { get; set; }
+    /// <summary>"crossing" when <see cref="Iaf"/> came from the 50% crossing; null = the scale.</summary>
+    [JsonPropertyName("iafSource")] public string? IafSource { get; set; }
+    /// <summary>"crossing" when <see cref="Max"/> came from the 50% crossing; null = the scale.</summary>
+    [JsonPropertyName("maxSource")] public string? MaxSource { get; set; }
+
+    internal const string CrossingSourceName = "crossing";
 
     [JsonIgnore] public bool IsEmpty => Iaf is null && Max is null;
 
@@ -47,14 +57,20 @@ public sealed class ReadingCard
 
     public bool IsCorrected(ReadingKind kind) => Get(kind) is not null && Offset(kind) is not null;
 
+    /// <summary>Where the value came from (Scale for an empty slot or an older file).</summary>
+    public ReadingSource Source(ReadingKind kind)
+        => Get(kind) is not null && (kind == ReadingKind.Iaf ? IafSource : MaxSource) == CrossingSourceName
+            ? ReadingSource.Crossing : ReadingSource.Scale;
+
     /// <summary>The value to show: as recorded, minus the drift offset if corrected.</summary>
     public double? Value(ReadingKind kind)
         => Get(kind) is { } raw ? ReadingsLog.Round(kind, raw - (Offset(kind) ?? 0)) : null;
 
-    internal void Set(ReadingKind kind, double? value)
+    internal void Set(ReadingKind kind, double? value, ReadingSource source = ReadingSource.Scale)
     {
-        if (kind == ReadingKind.Iaf) { Iaf = value; IafOffset = null; }
-        else                         { Max = value; MaxOffset = null; }
+        var src = value is not null && source == ReadingSource.Crossing ? CrossingSourceName : null;
+        if (kind == ReadingKind.Iaf) { Iaf = value; IafOffset = null; IafSource = src; }
+        else                         { Max = value; MaxOffset = null; MaxSource = src; }
     }
 
     internal void SetOffset(ReadingKind kind, double? offset)
@@ -77,14 +93,15 @@ public sealed class ReadingsLog
 {
     private readonly List<ReadingCard> _cards = [];
 
-    private enum UndoOp { CreateCard, Value, Correction }
+    private enum UndoOp { CreateCard, Value, Correction, Duplicate, Delete }
 
     /// <summary>One entry per change Undo reverses, newest last. For a value,
     /// <c>CreatedCard</c> says recording it also created the card (no cards
     /// yet), so undoing it removes the card too. <c>PrevCurrent</c> is the
-    /// current card before the change. In memory only.</summary>
+    /// current card before the change; <c>Position</c> is where a deleted card
+    /// was (0-based). In memory only.</summary>
     private readonly record struct UndoEntry(UndoOp Op, ReadingCard Card, ReadingKind Kind,
-                                             bool CreatedCard, ReadingCard? PrevCurrent);
+                                             bool CreatedCard, ReadingCard? PrevCurrent, int Position = -1);
 
     private readonly List<UndoEntry> _undo = [];
 
@@ -112,6 +129,44 @@ public sealed class ReadingsLog
         return card;
     }
 
+    /// <summary>Inserts a copy of card <paramref name="index"/> (1-based) right
+    /// after it: ID, values, drift corrections and sources. The copy becomes
+    /// current. Undo removes it. Null if no such card.</summary>
+    public ReadingCard? Duplicate(int index)
+    {
+        if (index < 1 || index > _cards.Count) return null;
+        var src = _cards[index - 1];
+        var copy = new ReadingCard
+        {
+            Id = src.Id, Iaf = src.Iaf, Max = src.Max,
+            IafOffset = src.IafOffset, MaxOffset = src.MaxOffset,
+            IafSource = src.IafSource, MaxSource = src.MaxSource,
+        };
+        var prev = Current;
+        _cards.Insert(index, copy);
+        Renumber();
+        Current = copy;
+        _undo.Add(new UndoEntry(UndoOp.Duplicate, copy, default, false, prev));
+        return copy;
+    }
+
+    /// <summary>Removes card <paramref name="index"/> (1-based). If it was
+    /// current, the next card (or the previous one, if it was last) becomes
+    /// current. Undo puts it back where it was and makes it current. False if
+    /// no such card.</summary>
+    public bool Delete(int index)
+    {
+        if (index < 1 || index > _cards.Count) return false;
+        var card = _cards[index - 1];
+        var prev = Current;
+        _cards.RemoveAt(index - 1);
+        Renumber();
+        if (ReferenceEquals(Current, card))
+            Current = _cards.Count == 0 ? null : _cards[Math.Min(index - 1, _cards.Count - 1)];
+        _undo.Add(new UndoEntry(UndoOp.Delete, card, default, false, prev, index - 1));
+        return true;
+    }
+
     /// <summary>Makes card <paramref name="index"/> (1-based) current. False if no such card.</summary>
     public bool Select(int index)
     {
@@ -122,27 +177,30 @@ public sealed class ReadingsLog
 
     /// <summary>Records a reading (rounded with <see cref="Round"/>) into the
     /// current card, creating one if there are none. A slot that already holds
-    /// a value is left alone (<see cref="RecordResult.SlotFilled"/>).</summary>
-    public RecordResult Record(ReadingKind kind, double value)
+    /// a value is left alone (<see cref="RecordResult.SlotFilled"/>).
+    /// <paramref name="source"/> is kept with the value (shown and copied).</summary>
+    public RecordResult Record(ReadingKind kind, double value, ReadingSource source = ReadingSource.Scale)
     {
         var prev = Current;
         if (Current is { } c && c.Get(kind) is not null) return RecordResult.SlotFilled;
         bool created = Current is null;
         var card = Current ?? AddCard();
-        card.Set(kind, Round(kind, value));
+        card.Set(kind, Round(kind, value), source);
         _undo.Add(new UndoEntry(UndoOp.Value, card, kind, created, prev));
         return RecordResult.Recorded;
     }
 
-    /// <summary>The most recently recorded value still in the log (card and
-    /// kind), or null. Card creations after it don't count. This is what
+    /// <summary>The most recently recorded value (card and kind), or null.
+    /// Card creations, duplicates and deletes after it don't count; if its card
+    /// has since been deleted there is none. This is what
     /// <see cref="DriftCorrect"/> applies to.</summary>
     public (ReadingCard Card, ReadingKind Kind)? LastRecorded
     {
         get
         {
             for (int i = _undo.Count - 1; i >= 0; i--)
-                if (_undo[i].Op != UndoOp.CreateCard) return (_undo[i].Card, _undo[i].Kind);
+                if (_undo[i].Op is UndoOp.Value or UndoOp.Correction)
+                    return _cards.Contains(_undo[i].Card) ? (_undo[i].Card, _undo[i].Kind) : null;
             return null;
         }
     }
@@ -164,11 +222,12 @@ public sealed class ReadingsLog
     }
 
     /// <summary>What <see cref="Undo"/> reverted.</summary>
-    public enum UndoneKind { Correction, Value, Card }
+    public enum UndoneKind { Correction, Value, Card, Duplicate, Delete }
 
     /// <summary>Reverts the last change, newest first: a drift correction (back
     /// to the recorded value), a recorded value (and its card, if recording it
-    /// created the card), or a card's creation (removing it). Returns what was
+    /// created the card), a card's creation or duplicate (removing it), or a
+    /// delete (restoring the card where it was). Returns what was
     /// undone, or null when nothing can be.</summary>
     public UndoneKind? Undo()
     {
@@ -187,6 +246,16 @@ public sealed class ReadingsLog
                 if (e.CreatedCard) RemoveCard(e.Card, e.PrevCurrent);
                 else Current = e.Card;
                 return UndoneKind.Value;
+
+            case UndoOp.Duplicate:
+                RemoveCard(e.Card, e.PrevCurrent);
+                return UndoneKind.Duplicate;
+
+            case UndoOp.Delete:
+                _cards.Insert(Math.Clamp(e.Position, 0, _cards.Count), e.Card);
+                Renumber();
+                Current = e.Card;
+                return UndoneKind.Delete;
 
             default:
                 RemoveCard(e.Card, e.PrevCurrent);
@@ -231,6 +300,19 @@ public sealed class ReadingsLog
     public static string FormatValue(ReadingCard card, ReadingKind kind)
         => Format(kind, card.Value(kind)) + (card.IsCorrected(kind) ? "*" : "");
 
+    /// <summary>"From the 50% crossing value", or null for a scale reading.</summary>
+    public static string? SourceNote(ReadingCard card, ReadingKind kind)
+        => card.Source(kind) == ReadingSource.Crossing ? "From the 50% crossing value" : null;
+
+    /// <summary>The Markdown marker for a crossing value.</summary>
+    public const string CrossingMarker = "(c)";
+
+    public const string CrossingFootnote = "(c) = 50% crossing value from the accumulator.";
+
+    /// <summary>A value as written in the Markdown: as shown, plus " (c)" for a crossing value.</summary>
+    public static string MarkdownValue(ReadingCard card, ReadingKind kind)
+        => FormatValue(card, kind) + (card.Source(kind) == ReadingSource.Crossing ? " " + CrossingMarker : "");
+
     /// <summary>"Drift-corrected: 10.60 − 3.10 = 7.50", or null when not corrected.</summary>
     public static string? CorrectionNote(ReadingCard card, ReadingKind kind)
         => card.IsCorrected(kind)
@@ -240,7 +322,8 @@ public sealed class ReadingsLog
     public const string CorrectedFootnote = "* drift-corrected: scale reading after lifting the pen was subtracted.";
 
     /// <summary>The cards as a Markdown table, one row each, numbers right-aligned;
-    /// corrected values are marked "*" and explained under the table.</summary>
+    /// corrected values are marked "*" and crossing values "(c)", each explained
+    /// under the table.</summary>
     public string ToMarkdown()
     {
         var sb = new StringBuilder();
@@ -249,10 +332,13 @@ public sealed class ReadingsLog
         foreach (var c in _cards)
         {
             var id = c.Id.Length == 0 ? "—" : c.Id.Replace("|", "\\|");
-            sb.Append($"| {c.Index} | {id} | {FormatValue(c, ReadingKind.Iaf)} | {FormatValue(c, ReadingKind.Max)} |\n");
+            sb.Append($"| {c.Index} | {id} | {MarkdownValue(c, ReadingKind.Iaf)} | {MarkdownValue(c, ReadingKind.Max)} |\n");
         }
-        if (_cards.Any(c => c.IsCorrected(ReadingKind.Iaf) || c.IsCorrected(ReadingKind.Max)))
-            sb.Append('\n').Append(CorrectedFootnote).Append('\n');
+        bool corrected = _cards.Any(c => c.IsCorrected(ReadingKind.Iaf) || c.IsCorrected(ReadingKind.Max));
+        bool crossing  = _cards.Any(c => c.Source(ReadingKind.Iaf) == ReadingSource.Crossing || c.Source(ReadingKind.Max) == ReadingSource.Crossing);
+        if (corrected || crossing) sb.Append('\n');
+        if (corrected) sb.Append(CorrectedFootnote).Append('\n');
+        if (crossing)  sb.Append(CrossingFootnote).Append('\n');
         return sb.ToString();
     }
 

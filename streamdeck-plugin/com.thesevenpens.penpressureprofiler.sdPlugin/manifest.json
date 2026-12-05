@@ -2,9 +2,9 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "com.thesevenpens.penpressureprofiler",
   "Name": "PenPressureProfiler",
-  "Version": "1.7.2.0",
+  "Version": "1.8.0.0",
   "Author": "TheSevenPens",
-  "Description": "Start/stop capture and clear on PenPressureProfiler's iaf, max, response and time series pages, and adjust the range, bucket size and page with Stream Deck + dials.",
+  "Description": "Start/stop capture and clear on PenPressureProfiler's iaf, max, response and time series pages, adjust the range, bucket size and page with Stream Deck + dials, and record readings (scale or 50% crossing) into reading cards.",
   "URL": "https://github.com/TheSevenPens/PenPressureProfiler",
   "Category": "PenPressureProfiler",
   "CategoryIcon": "imgs/category",
@@ -76,6 +76,30 @@
       "SupportedInMultiActions": true,
       "States": [
         { "Image": "imgs/key-clear", "TitleAlignment": "bottom", "FontSize": 12 }
+      ]
+    },
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.record.scale",
+      "Name": "Record Scale Reading",
+      "Tooltip": "Record the scale's live reading into the current reading card on whichever of IAF or Max is showing (like Enter in the app). The key briefly shows the value.",
+      "Icon": "imgs/action-record-scale",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-record-scale", "TitleAlignment": "bottom", "FontSize": 12 }
+      ]
+    },
+    {
+      "UUID": "com.thesevenpens.penpressureprofiler.record.crossing",
+      "Name": "Record Crossing Value",
+      "Tooltip": "Record the range overview's 50% crossing value into the current reading card on whichever of IAF or Max is showing (like Shift+Enter in the app), when the chart shows one. The key briefly shows the value.",
+      "Icon": "imgs/action-record-crossing",
+      "PropertyInspectorPath": "ui/inspector.html",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": true,
+      "States": [
+        { "Image": "imgs/key-record-crossing", "TitleAlignment": "bottom", "FontSize": 12 }
       ]
     },
     {

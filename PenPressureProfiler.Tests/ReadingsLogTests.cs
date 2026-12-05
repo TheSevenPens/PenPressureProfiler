@@ -285,6 +285,197 @@ public class ReadingsLogTests
         Assert.Null(log.LoadProblem);
     }
 
+    // ── Crossing-sourced values ────────────────────────────────────────────
+
+    [Fact]
+    public void Record_from_crossing_keeps_the_source_and_rounds_by_kind()
+    {
+        var log = new ReadingsLog();
+        Assert.Equal(RecordResult.Recorded, log.Record(ReadingKind.Iaf, 7.4567, ReadingSource.Crossing));
+        Assert.Equal(RecordResult.Recorded, log.Record(ReadingKind.Max, 441.66));
+        var c = log.Cards[0];
+        Assert.Equal(7.46, c.Iaf);
+        Assert.Equal(ReadingSource.Crossing, c.Source(ReadingKind.Iaf));
+        Assert.Equal(ReadingSource.Scale, c.Source(ReadingKind.Max));
+        Assert.Equal("From the 50% crossing value", ReadingsLog.SourceNote(c, ReadingKind.Iaf));
+        Assert.Null(ReadingsLog.SourceNote(c, ReadingKind.Max));
+    }
+
+    [Fact]
+    public void Crossing_record_is_refused_on_a_filled_slot_and_undo_clears_the_source()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 7.5, ReadingSource.Crossing);
+        Assert.Equal(RecordResult.SlotFilled, log.Record(ReadingKind.Iaf, 8, ReadingSource.Crossing));
+        log.Undo();
+        Assert.Empty(log.Cards);
+
+        log.NewCard();
+        log.Record(ReadingKind.Iaf, 7.5, ReadingSource.Crossing);
+        log.Undo();
+        Assert.Null(log.Cards[0].IafSource);
+        log.Record(ReadingKind.Iaf, 9);                       // a scale value now
+        Assert.Equal(ReadingSource.Scale, log.Cards[0].Source(ReadingKind.Iaf));
+    }
+
+    [Fact]
+    public void A_crossing_value_can_be_drift_corrected_once()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 10.6, ReadingSource.Crossing);
+        Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(3.1));
+        Assert.Equal(DriftCorrectResult.AlreadyCorrected, log.DriftCorrect(3.1));
+        var c = log.Cards[0];
+        Assert.Equal(7.5, c.Value(ReadingKind.Iaf));
+        Assert.Equal(ReadingSource.Crossing, c.Source(ReadingKind.Iaf));
+    }
+
+    [Fact]
+    public void Markdown_marks_crossing_values_with_a_footnote()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 10.6, ReadingSource.Crossing);
+        log.DriftCorrect(3.1);
+        log.Record(ReadingKind.Max, 400);
+        log.NewCard();
+        log.Record(ReadingKind.Iaf, 1.25, ReadingSource.Crossing);
+        Assert.Equal(
+            "| # | ID | IAF (gf) | Max (gf) |\n" +
+            "|---|---|--:|--:|\n" +
+            "| 1 | — | 7.50* (c) | 400.0 |\n" +
+            "| 2 | — | 1.25 (c) | — |\n" +
+            "\n" +
+            "* drift-corrected: scale reading after lifting the pen was subtracted.\n" +
+            "(c) = 50% crossing value from the accumulator.\n",
+            log.ToMarkdown());
+    }
+
+    [Fact]
+    public void Crossing_source_is_saved_and_older_files_read_as_scale()
+    {
+        var path = TempPath();
+        try
+        {
+            var log = new ReadingsLog();
+            log.Record(ReadingKind.Iaf, 7.5, ReadingSource.Crossing);
+            log.Record(ReadingKind.Max, 400);
+            log.Save(path);
+            var back = ReadingsLog.Load(path);
+            Assert.Equal(ReadingSource.Crossing, back.Cards[0].Source(ReadingKind.Iaf));
+            Assert.Equal(ReadingSource.Scale, back.Cards[0].Source(ReadingKind.Max));
+
+            File.WriteAllText(path, """{ "current": 1, "cards": [ { "id": "X", "iaf": 2.5 } ] }""");
+            Assert.Equal(ReadingSource.Scale, ReadingsLog.Load(path).Cards[0].Source(ReadingKind.Iaf));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void RangeOverviewData_crossing_uses_the_filtered_counts_the_chart_draws()
+    {
+        // Buckets 0–1, 1–2, 2–3: 0%, 40%, 80% over; with Min count 10 the
+        // second bucket's 8 "over" samples read as 0.
+        var d = new RangeOverviewData("IAF", 0, 30, 0, 3, 1.5, 1,
+            Under: [20, 12, 4], Over: [0, 8, 16],
+            0, 0, 0, 0, null, null, false, 2, MinCount: 0);
+        Assert.Equal(RangeOverviewMath.Crossing50(0, 1, d.Under, d.Over), d.ShownCrossing50());
+        var filtered = d with { MinCount = 10 };
+        Assert.Equal(RangeOverviewMath.Crossing50(0, 1, filtered.ShownUnder(), filtered.ShownOver()), filtered.ShownCrossing50());
+        Assert.NotEqual(d.ShownCrossing50(), filtered.ShownCrossing50());
+        Assert.Null((d with { Under = [20, 20, 20], Over = [0, 0, 0] }).ShownCrossing50());
+    }
+
+    // ── Duplicate / delete ─────────────────────────────────────────────────
+
+    [Fact]
+    public void Duplicate_inserts_a_full_copy_after_the_card_and_makes_it_current()
+    {
+        var log = new ReadingsLog();
+        log.NewCard();
+        log.SetId(1, "HUP.0002");
+        log.Record(ReadingKind.Iaf, 10.6, ReadingSource.Crossing);
+        log.DriftCorrect(3.1);
+        log.NewCard();
+        log.Record(ReadingKind.Max, 300);
+
+        var copy = log.Duplicate(1)!;
+        Assert.Equal(new[] { "1|HUP.0002|7.5|-", "2|HUP.0002|7.5|-", "3||-|300" }, Snap(log));
+        Assert.Same(copy, log.Current);
+        Assert.NotSame(log.Cards[0], copy);
+        Assert.Equal(3.1, copy.IafOffset);
+        Assert.Equal(ReadingSource.Crossing, copy.Source(ReadingKind.Iaf));
+        Assert.Null(log.Duplicate(9));
+
+        Assert.Equal(ReadingsLog.UndoneKind.Duplicate, log.Undo());
+        Assert.Equal(new[] { "1|HUP.0002|7.5|-", "2||-|300" }, Snap(log));
+        Assert.Same(log.Cards[1], log.Current);            // back to the card current before
+    }
+
+    [Fact]
+    public void Delete_moves_current_to_the_next_card_or_the_previous_when_last()
+    {
+        var log = new ReadingsLog();
+        log.NewCard(); log.NewCard(); log.NewCard();
+        log.SetId(1, "A"); log.SetId(2, "B"); log.SetId(3, "C");
+
+        log.Select(2);
+        Assert.True(log.Delete(2));
+        Assert.Equal(new[] { "1|A|-|-", "2|C|-|-" }, Snap(log));
+        Assert.Equal("C", log.Current!.Id);                // the next one
+
+        Assert.True(log.Delete(2));
+        Assert.Equal("A", log.Current!.Id);                // was last: the previous one
+
+        log.Select(1);
+        log.NewCard();                                     // a new empty card, current
+        Assert.True(log.Delete(1));                        // not current: current stays
+        Assert.Equal("", log.Current!.Id);
+        Assert.False(log.Delete(5));
+    }
+
+    [Fact]
+    public void Undo_of_delete_restores_the_card_in_place_and_makes_it_current()
+    {
+        var log = new ReadingsLog();
+        log.NewCard(); log.SetId(1, "A");
+        log.NewCard(); log.SetId(2, "B");
+        log.Record(ReadingKind.Iaf, 2.5);
+        log.NewCard(); log.SetId(3, "C");
+
+        log.Delete(2);
+        Assert.Equal(ReadingsLog.UndoneKind.Delete, log.Undo());
+        Assert.Equal(new[] { "1|A|-|-", "2|B|2.5|-", "3|C|-|-" }, Snap(log));
+        Assert.Equal("B", log.Current!.Id);
+    }
+
+    [Fact]
+    public void Deleting_the_card_of_the_last_reading_leaves_nothing_to_drift_correct()
+    {
+        var log = new ReadingsLog();
+        log.Record(ReadingKind.Iaf, 2.5);
+        log.Delete(1);
+        Assert.Equal(DriftCorrectResult.NothingToCorrect, log.DriftCorrect(1));
+        log.Undo();                                        // restored
+        Assert.Equal(DriftCorrectResult.Applied, log.DriftCorrect(1));
+    }
+
+    [Fact]
+    public void Duplicate_and_delete_are_saved()
+    {
+        var path = TempPath();
+        try
+        {
+            var log = new ReadingsLog();
+            log.NewCard(); log.SetId(1, "A"); log.Record(ReadingKind.Iaf, 1.5);
+            log.Duplicate(1);
+            log.Delete(1);
+            log.Save(path);
+            var back = ReadingsLog.Load(path);
+            Assert.Equal(new[] { "1|A|1.5|-" }, Snap(back));
+            Assert.Same(back.Cards[0], back.Current);
+        }
+        finally { File.Delete(path); }
+    }
     // ── Persistence: temp folder per test ──────────────────────────────────
 
     private static string TempDir()

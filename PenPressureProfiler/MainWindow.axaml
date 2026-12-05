@@ -638,12 +638,15 @@
                                                 <Button x:Name="btn_readings_record" Content="Record"
                                                         Click="btn_readings_record_Click" Margin="0,0,6,6"
                                                         ToolTip.Tip="Record the live scale reading into the current card: IAF on the iaf page, Max on the max page. (Enter)"/>
+                                                <Button x:Name="btn_readings_record_crossing" Content="Record crossing"
+                                                        Click="btn_readings_record_crossing_Click" Margin="0,0,6,6"
+                                                        ToolTip.Tip="Record the range overview's 50% crossing value (when it shows one) into the current card instead of the scale reading. (Shift+Enter)"/>
                                                 <Button x:Name="btn_readings_drift" Content="Drift-correct"
                                                         Click="btn_readings_drift_Click" Margin="0,0,6,6"
                                                         ToolTip.Tip="Subtract the live scale reading (pen lifted) from the last recorded reading, to cancel scale drift. Once per reading; Undo reverts it. (T)"/>
                                                 <Button x:Name="btn_readings_undo" Content="Undo"
                                                         Click="btn_readings_undo_Click" Margin="0,0,6,6"
-                                                        ToolTip.Tip="Undo the last drift correction, reading or new card. (Ctrl+Z)"/>
+                                                        ToolTip.Tip="Undo the last drift correction, reading, new card, duplicate or delete. (Ctrl+Z)"/>
                                                 <Button Content="Copy" Click="btn_readings_copy_Click" Margin="0,0,6,6"
                                                         ToolTip.Tip="Copy the cards as a Markdown table."/>
                                                 <Button x:Name="btn_readings_clear" Content="Clear all…" Margin="0,0,0,6"
@@ -718,6 +721,26 @@
                                                     <Style Selector="Border.readings-cell.flash">
                                                         <Setter Property="Background" Value="{DynamicResource ReadingsFlashBrush}"/>
                                                     </Style>
+                                                    <Style Selector="Button.card-menu">
+                                                        <Setter Property="Background"      Value="Transparent"/>
+                                                        <Setter Property="BorderThickness" Value="0"/>
+                                                        <Setter Property="Padding"         Value="6,0"/>
+                                                        <Setter Property="MinHeight"       Value="0"/>
+                                                        <Setter Property="FontSize"        Value="16"/>
+                                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                                        <Setter Property="Foreground"      Value="{DynamicResource SecondaryTextBrush}"/>
+                                                    </Style>
+                                                    <Style Selector="Button.card-menu:pointerover /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}"/>
+                                                    </Style>
+                                                    <!-- Small "c" after a value taken from the 50% crossing. -->
+                                                    <Style Selector="TextBlock.readings-source">
+                                                        <Setter Property="FontSize"          Value="12"/>
+                                                        <Setter Property="FontWeight"        Value="SemiBold"/>
+                                                        <Setter Property="Margin"            Value="3,0,0,3"/>
+                                                        <Setter Property="VerticalAlignment" Value="Bottom"/>
+                                                        <Setter Property="Foreground"        Value="{DynamicResource SecondaryTextBrush}"/>
+                                                    </Style>
                                                     <Style Selector="TextBlock.readings-label">
                                                         <Setter Property="FontSize"   Value="11"/>
                                                         <Setter Property="FontWeight" Value="SemiBold"/>
@@ -739,7 +762,18 @@
                                                             <Grid RowDefinitions="Auto,Auto">
                                                                 <!-- Row 1: card number + pen ID (double-click to edit). -->
                                                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Number}"
+                                                                    <!-- ⋯ menu: Duplicate / Delete (Ctrl+Z undoes either). -->
+                                                                    <Button DockPanel.Dock="Right" Classes="card-menu" Content="⋯"
+                                                                            Click="readings_card_menu_Click"
+                                                                            ToolTip.Tip="Card options">
+                                                                        <Button.Flyout>
+                                                                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                                                <MenuItem Header="Duplicate" Click="readings_card_duplicate_Click"/>
+                                                                                <MenuItem Header="Delete" Click="readings_card_delete_Click"/>
+                                                                            </MenuFlyout>
+                                                                        </Button.Flyout>
+                                                                    </Button>
+                                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Number}" Margin="0,0,6,0"
                                                                                FontSize="12" VerticalAlignment="Center"
                                                                                Foreground="{DynamicResource TertiaryTextBrush}"/>
                                                                     <Panel Background="Transparent"
@@ -764,16 +798,22 @@
                                                                             ToolTip.Tip="{Binding IafTip}">
                                                                         <StackPanel>
                                                                             <TextBlock Classes="readings-label" Text="IAF (gf)"/>
-                                                                            <TextBlock Classes="readings-value" Classes.corrected="{Binding IafCorrected}"
-                                                                                       Text="{Binding IafText}"/>
+                                                                            <StackPanel Orientation="Horizontal">
+                                                                                <TextBlock Classes="readings-value" Classes.corrected="{Binding IafCorrected}"
+                                                                                           Text="{Binding IafText}"/>
+                                                                                <TextBlock Classes="readings-source" Text="c" IsVisible="{Binding IafCrossing}"/>
+                                                                            </StackPanel>
                                                                         </StackPanel>
                                                                     </Border>
                                                                     <Border Grid.Column="1" Classes="readings-cell" Classes.flash="{Binding MaxFlash}"
                                                                             ToolTip.Tip="{Binding MaxTip}">
                                                                         <StackPanel>
                                                                             <TextBlock Classes="readings-label" Text="MAX (gf)"/>
-                                                                            <TextBlock Classes="readings-value" Classes.corrected="{Binding MaxCorrected}"
-                                                                                       Text="{Binding MaxText}"/>
+                                                                            <StackPanel Orientation="Horizontal">
+                                                                                <TextBlock Classes="readings-value" Classes.corrected="{Binding MaxCorrected}"
+                                                                                           Text="{Binding MaxText}"/>
+                                                                                <TextBlock Classes="readings-source" Text="c" IsVisible="{Binding MaxCrossing}"/>
+                                                                            </StackPanel>
                                                                         </StackPanel>
                                                                     </Border>
                                                                 </Grid>

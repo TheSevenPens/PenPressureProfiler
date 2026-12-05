@@ -144,6 +144,17 @@ public partial class MainWindow : ICaptureSurface
         return null;
     }
 
+    // READINGS: the same methods as the buttons and hotkeys (MainWindow.Readings.cs).
+    (string? Error, double? Value, string? Kind, int? Card) ICaptureSurface.RecordReading(bool crossing)
+    {
+        var (error, value, kind) = RecordReading(crossing ? ReadingSource.Crossing : ReadingSource.Scale);
+        return (error, value, kind switch { ReadingKind.Iaf => "iaf", ReadingKind.Max => "max", _ => null },
+                error is null ? _readings.Current?.Index : null);
+    }
+    string? ICaptureSurface.NewReadingCard()      => NewReadingCard();
+    string? ICaptureSurface.DriftCorrectReading() => DriftCorrectReading();
+    string? ICaptureSurface.UndoReading()         => UndoReading();
+
     string ICaptureSurface.RangeOverviewTab => chart_range_overview.Variant.ToName();
 
     int ICaptureSurface.AccumulatorMinCount => _accumMinCount;

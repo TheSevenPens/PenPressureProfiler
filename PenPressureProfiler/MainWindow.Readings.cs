@@ -9,7 +9,8 @@ namespace PenPressureProfiler;
 
 // READINGS pane on the iaf / max pages: a column of reading cards, one per
 // pen (an ID over IAF and Max), filled from the live scale (Model/ReadingsLog).
-// NewReadingCard, RecordReading, DriftCorrectReading and UndoReading return
+// NewReadingCard, RecordReading (scale / crossing), DriftCorrectReading,
+// UndoReading, DuplicateReadingCard and DeleteReadingCard return
 // null on success or a short reason, so a remote action can call them later
 // just like the buttons and hotkeys do.
 public partial class MainWindow
@@ -43,24 +44,68 @@ public partial class MainWindow
         return null;
     }
 
-    /// <summary>Records the live scale reading into the current card (a card is
-    /// created if there are none). Only on iaf / max and only while the scale
-    /// is live (same rule as centering the range on the reading). A filled slot
-    /// is never overwritten.</summary>
-    private string? RecordReading()
+    private string? RecordReading()         => RecordReading(ReadingSource.Scale).Error;
+    private string? RecordCrossingReading() => RecordReading(ReadingSource.Crossing).Error;
+
+    /// <summary>The 50% crossing the range overview shows for the visible
+    /// iaf / max page (same counts, same Min count filter), or null when it
+    /// shows none.</summary>
+    private double? CurrentCrossing() => chart_range_overview?.Data?.ShownCrossing50();
+
+    /// <summary>Records into the current card (a card is created if there are
+    /// none), on iaf / max only, never over a filled slot. Scale: the live
+    /// reading, only while the scale is live (same rule as centering the range
+    /// on the reading). Crossing: the range overview's 50% crossing, only when
+    /// it shows one (the scale needn't be live). Returns the stored value, or
+    /// the reason nothing was recorded.</summary>
+    private (string? Error, double? Value, ReadingKind? Kind) RecordReading(ReadingSource source)
     {
         if (ActiveReadingKind() is not { } kind)
-            return ReadingsNote("Not on an accumulator page (iaf / max).");
+            return (ReadingsNote("Not on an accumulator page (iaf / max)."), null, null);
         if (_readings.Current?.Get(kind) is not null)
-            return ReadingsNote($"{KindName(kind)} already recorded on this card — press N for a new card.");
-        if (CurrentScaleHealth() != ScaleHealthState.Live)
-            return ReadingsNote("Scale not live — not recorded.");
+            return (ReadingsNote($"{KindName(kind)} already recorded on this card — press N for a new card."), null, kind);
 
-        if (_readings.Record(kind, _physicalPressure) != RecordResult.Recorded)
-            return ReadingsNote($"{KindName(kind)} already recorded on this card — press N for a new card.");
-        FlashReading(_readings.Current!.Index, kind);
+        double value;
+        if (source == ReadingSource.Crossing)
+        {
+            if (CurrentCrossing() is not { } cx)
+                return (ReadingsNote("No crossing value right now — not recorded."), null, kind);
+            value = cx;
+        }
+        else
+        {
+            if (CurrentScaleHealth() != ScaleHealthState.Live)
+                return (ReadingsNote("Scale not live — not recorded."), null, kind);
+            value = _physicalPressure;
+        }
+
+        if (_readings.Record(kind, value, source) != RecordResult.Recorded)
+            return (ReadingsNote($"{KindName(kind)} already recorded on this card — press N for a new card."), null, kind);
+        var card = _readings.Current!;
+        FlashReading(card.Index, kind);
         ReadingsChanged();
-        ReadingsNote(null);
+        ReadingsNote(source == ReadingSource.Crossing
+            ? $"Recorded the 50% crossing: {ReadingsLog.Format(kind, card.Get(kind))} gf." : null);
+        return (null, card.Get(kind), kind);
+    }
+
+    /// <summary>Inserts a copy of card <paramref name="index"/> after it and makes it current.</summary>
+    private string? DuplicateReadingCard(int index)
+    {
+        if (_readings.Duplicate(index) is null) return ReadingsNote("No such card.");
+        _readingFlash = null;
+        ReadingsChanged();
+        ReadingsNote($"Card #{index} duplicated — Ctrl+Z to undo.");
+        return null;
+    }
+
+    /// <summary>Deletes card <paramref name="index"/> (no confirmation: Ctrl+Z brings it back).</summary>
+    private string? DeleteReadingCard(int index)
+    {
+        if (!_readings.Delete(index)) return ReadingsNote("No such card.");
+        _readingFlash = null;
+        ReadingsChanged();
+        ReadingsNote($"Card #{index} deleted — Ctrl+Z to undo.");
         return null;
     }
 
@@ -111,6 +156,8 @@ public partial class MainWindow
         {
             ReadingsLog.UndoneKind.Correction => "Drift correction undone.",
             ReadingsLog.UndoneKind.Card       => "New card undone.",
+            ReadingsLog.UndoneKind.Duplicate  => "Duplicate undone.",
+            ReadingsLog.UndoneKind.Delete     => "Deleted card restored.",
             _                                 => null,
         });
         return null;
@@ -220,7 +267,8 @@ public partial class MainWindow
         return text;
     }
 
-    // ── Hotkeys (iaf / max): Enter = Record, N = New card, T = Drift-correct, Ctrl+Z = Undo
+    // ── Hotkeys (iaf / max): Enter = Record, Shift+Enter = Record crossing,
+    //    N = New card, T = Drift-correct, Ctrl+Z = Undo
 
     /// <summary>Handles the READINGS hotkeys; false when the key isn't one of
     /// them here. Same guards as Space / Delete (see OnWindowKeyDown).</summary>
@@ -229,6 +277,7 @@ public partial class MainWindow
         Func<string?>? action = (e.Key, e.KeyModifiers) switch
         {
             (Key.Enter, KeyModifiers.None)    => RecordReading,
+            (Key.Enter, KeyModifiers.Shift)   => RecordCrossingReading,
             (Key.N,     KeyModifiers.None)    => NewReadingCard,
             (Key.T,     KeyModifiers.None)    => DriftCorrectReading,
             (Key.Z,     KeyModifiers.Control) => UndoReading,
@@ -247,6 +296,40 @@ public partial class MainWindow
 
     private void btn_readings_newcard_Click(object? sender, RoutedEventArgs e) => NewReadingCard();
     private void btn_readings_record_Click(object? sender, RoutedEventArgs e)  => RecordReading();
+    private void btn_readings_record_crossing_Click(object? sender, RoutedEventArgs e) => RecordCrossingReading();
+
+    // ── Card ⋯ menu ──────────────────────────────────────────────────────────
+
+    /// <summary>The card whose ⋯ menu is open (the menu items act on it).</summary>
+    private int? _readingsMenuCard;
+
+    /// <summary>Opening a card's menu also makes that card current (as a click on it would).</summary>
+    private void readings_card_menu_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: ReadingCardView v }) return;
+        _readingsMenuCard = v.Index;
+        if (!v.IsCurrent && _readings.Select(v.Index))
+        {
+            foreach (var other in listBox_readings.ItemsSource as IEnumerable<ReadingCardView> ?? [])
+                other.IsCurrent = ReferenceEquals(other, v);
+            _suppressReadingsSelection = true;
+            listBox_readings.SelectedItem = v;
+            _suppressReadingsSelection = false;
+            SaveReadings();
+        }
+    }
+
+    private void readings_card_duplicate_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_readingsMenuCard is { } i) DuplicateReadingCard(i);
+        _readingsMenuCard = null;
+    }
+
+    private void readings_card_delete_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_readingsMenuCard is { } i) DeleteReadingCard(i);
+        _readingsMenuCard = null;
+    }
     private void btn_readings_drift_Click(object? sender, RoutedEventArgs e)   => DriftCorrectReading();
     private void btn_readings_undo_Click(object? sender, RoutedEventArgs e)    => UndoReading();
 

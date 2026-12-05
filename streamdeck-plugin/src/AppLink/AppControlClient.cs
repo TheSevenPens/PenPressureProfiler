@@ -11,7 +11,9 @@ namespace StreamDeckPlugin.AppLink;
 // that hosts the same ControlServer.
 // ─────────────────────────────────────────────────────────────────────────────
 
-public sealed record CommandOutcome(bool Ok, string? Error);
+/// <summary>A command's result: ok, the error when not, and any "data" the
+/// app sent back (e.g. the value an action recorded).</summary>
+public sealed record CommandOutcome(bool Ok, string? Error, JsonObject? Data = null);
 
 /// <summary>
 /// Keeps one WebSocket connection to the app at ws://127.0.0.1:{port}/ws,
@@ -60,8 +62,10 @@ public sealed class AppControlClient : IAsyncDisposable
 
     /// <summary>Sends a command and waits for its result. Fails fast when not
     /// connected. <paramref name="steps"/> &gt; 1 asks the app to apply the action
-    /// that many times as one change (e.g. a dial turned several notches).</summary>
-    public async Task<CommandOutcome> SendCommandAsync(string action, string? target, int steps = 1, TimeSpan? timeout = null)
+    /// that many times as one change (e.g. a dial turned several notches).
+    /// <paramref name="source"/> is sent as "source" when given.</summary>
+    public async Task<CommandOutcome> SendCommandAsync(string action, string? target, int steps = 1, TimeSpan? timeout = null,
+                                                       string? source = null)
     {
         if (!IsConnected || _ws is not { } ws) return new CommandOutcome(false, "Not connected to the app.");
 
@@ -72,6 +76,7 @@ public sealed class AppControlClient : IAsyncDisposable
         {
             var msg = new JsonObject { ["type"] = "command", ["id"] = id, ["action"] = action, ["target"] = target };
             if (steps > 1) msg["steps"] = steps;
+            if (source is not null) msg["source"] = source;
             try { await SendAsync(ws, msg.ToJsonString()); }
             catch (Exception ex) { return new CommandOutcome(false, $"Couldn't send to the app: {ex.Message}"); }
             var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout ?? TimeSpan.FromSeconds(3)));
@@ -148,7 +153,8 @@ public sealed class AppControlClient : IAsyncDisposable
                     break;
                 case "result":
                     if ((string?)msg["id"] is { } id && _pending.TryGetValue(id, out var tcs))
-                        tcs.TrySetResult(new CommandOutcome(msg["ok"]?.GetValue<bool>() == true, (string?)msg["error"]));
+                        tcs.TrySetResult(new CommandOutcome(msg["ok"]?.GetValue<bool>() == true, (string?)msg["error"],
+                                                            msg["data"] as JsonObject));
                     break;
             }
         }

@@ -115,6 +115,10 @@ public sealed record RangeOverviewData(
     public double BucketLower(int i) => MinGf + i * BucketWidth;
     public double BucketUpper(int i) => Math.Min(BucketLower(i) + BucketWidth, MaxGf);
     public double BucketCenter(int i) => MinGf + (i + 0.5) * BucketWidth;
+
+    /// <summary>The 50% crossing as the chart shows it: from the counts after
+    /// the Min count filter (<see cref="RangeOverviewMath.Crossing50"/>), or null.</summary>
+    public double? ShownCrossing50() => RangeOverviewMath.Crossing50(MinGf, BucketWidth, ShownUnder(), ShownOver());
 }
 
 /// <summary>
