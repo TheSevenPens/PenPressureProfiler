@@ -197,7 +197,7 @@ public class ReadingsLogTests
     }
 
     [Fact]
-    public void Markdown_lists_cards_with_ids_dashes_and_the_correction_footnote()
+    public void Markdown_lists_cards_with_ids_dashes_and_plain_corrected_values()
     {
         var log = new ReadingsLog();
         log.NewCard();
@@ -210,10 +210,8 @@ public class ReadingsLogTests
         Assert.Equal(
             "| # | ID | IAF (gf) | Max (gf) |\n" +
             "|---|---|--:|--:|\n" +
-            "| 1 | HUP.0002 | 7.50* | 400.0 |\n" +
-            "| 2 | — | — | 98.8 |\n" +
-            "\n" +
-            "* drift-corrected: scale reading after lifting the pen was subtracted.\n",
+            "| 1 | HUP.0002 | 7.50 | 400.0 |\n" +
+            "| 2 | — | — | 98.8 |\n",
             log.ToMarkdown());
     }
 
@@ -331,7 +329,7 @@ public class ReadingsLogTests
     }
 
     [Fact]
-    public void Markdown_marks_crossing_values_with_a_footnote()
+    public void Markdown_has_no_crossing_or_correction_markers_or_footnotes()
     {
         var log = new ReadingsLog();
         log.Record(ReadingKind.Iaf, 10.6, ReadingSource.Crossing);
@@ -342,11 +340,8 @@ public class ReadingsLogTests
         Assert.Equal(
             "| # | ID | IAF (gf) | Max (gf) |\n" +
             "|---|---|--:|--:|\n" +
-            "| 1 | — | 7.50* (c) | 400.0 |\n" +
-            "| 2 | — | 1.25 (c) | — |\n" +
-            "\n" +
-            "* drift-corrected: scale reading after lifting the pen was subtracted.\n" +
-            "(c) = 50% crossing value from the accumulator.\n",
+            "| 1 | — | 7.50 | 400.0 |\n" +
+            "| 2 | — | 1.25 | — |\n",
             log.ToMarkdown());
     }
 

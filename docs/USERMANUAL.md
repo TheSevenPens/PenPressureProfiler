@@ -372,11 +372,12 @@ restarts.
 - **Undo** (or **Ctrl+Z**) reverts the last change, newest first: a drift
   correction (back to the recorded value, correctable again), a recorded value,
   a new or duplicated card (removing it), a deleted card (back in its place,
-  made current), or an erased value (back with its correction and mark). This session only; ID edits aren't undone.
+  made current), or an erased value (back with its correction and mark). This
+  session only; ID edits aren't undone.
 - **Copy** puts the cards on the clipboard as a Markdown table (`# | ID | IAF |
-  Max`), with `—` for empty values; corrected values keep their `*`, explained
-  in a line under the table. Crossing values are marked `(c)`, with the footnote
-  *(c) = 50% crossing value from the accumulator.*
+  Max`), with `—` for empty values. It holds just the final numbers (drift
+  corrections already applied), with no `*`, crossing marks or notes, so other
+  tools can read it. The marks stay on the cards on screen.
 - **Clear all…** deletes every card after you confirm.
 
 A readings file from the earlier table version is converted on load: each row

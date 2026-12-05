@@ -334,26 +334,15 @@ public sealed class ReadingsLog
     public static string? SourceNote(ReadingCard card, ReadingKind kind)
         => card.Source(kind) == ReadingSource.Crossing ? "From the 50% crossing value" : null;
 
-    /// <summary>The Markdown marker for a crossing value.</summary>
-    public const string CrossingMarker = "(c)";
-
-    public const string CrossingFootnote = "(c) = 50% crossing value from the accumulator.";
-
-    /// <summary>A value as written in the Markdown: as shown, plus " (c)" for a crossing value.</summary>
-    public static string MarkdownValue(ReadingCard card, ReadingKind kind)
-        => FormatValue(card, kind) + (card.Source(kind) == ReadingSource.Crossing ? " " + CrossingMarker : "");
-
     /// <summary>"Drift-corrected: 10.60 − 3.10 = 7.50", or null when not corrected.</summary>
     public static string? CorrectionNote(ReadingCard card, ReadingKind kind)
         => card.IsCorrected(kind)
             ? $"Drift-corrected: {Format(kind, card.Get(kind))} − {Format(kind, card.Offset(kind))} = {Format(kind, card.Value(kind))}"
             : null;
 
-    public const string CorrectedFootnote = "* drift-corrected: scale reading after lifting the pen was subtracted.";
-
-    /// <summary>The cards as a Markdown table, one row each, numbers right-aligned;
-    /// corrected values are marked "*" and crossing values "(c)", each explained
-    /// under the table.</summary>
+    /// <summary>The cards as a Markdown table, one row each, numbers right-aligned.
+    /// Plain final values only (drift-corrected where corrected), with no "*",
+    /// crossing markers or footnotes: another tool parses this.</summary>
     public string ToMarkdown()
     {
         var sb = new StringBuilder();
@@ -362,13 +351,8 @@ public sealed class ReadingsLog
         foreach (var c in _cards)
         {
             var id = c.Id.Length == 0 ? "—" : c.Id.Replace("|", "\\|");
-            sb.Append($"| {c.Index} | {id} | {MarkdownValue(c, ReadingKind.Iaf)} | {MarkdownValue(c, ReadingKind.Max)} |\n");
+            sb.Append($"| {c.Index} | {id} | {Format(ReadingKind.Iaf, c.Value(ReadingKind.Iaf))} | {Format(ReadingKind.Max, c.Value(ReadingKind.Max))} |\n");
         }
-        bool corrected = _cards.Any(c => c.IsCorrected(ReadingKind.Iaf) || c.IsCorrected(ReadingKind.Max));
-        bool crossing  = _cards.Any(c => c.Source(ReadingKind.Iaf) == ReadingSource.Crossing || c.Source(ReadingKind.Max) == ReadingSource.Crossing);
-        if (corrected || crossing) sb.Append('\n');
-        if (corrected) sb.Append(CorrectedFootnote).Append('\n');
-        if (crossing)  sb.Append(CrossingFootnote).Append('\n');
         return sb.ToString();
     }
 
