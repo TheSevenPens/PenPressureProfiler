@@ -151,7 +151,11 @@ public partial class MainWindow : ICaptureSurface
         return (error, value, kind switch { ReadingKind.Iaf => "iaf", ReadingKind.Max => "max", _ => null },
                 error is null ? _readings.Current?.Index : null);
     }
-    string? ICaptureSurface.NewReadingCard()      => NewReadingCard();
+    (string? Error, int? Card) ICaptureSurface.NewReadingCard()
+    {
+        var error = NewReadingCard();
+        return (error, error is null ? _readings.Current?.Index : null);
+    }
     string? ICaptureSurface.DriftCorrectReading() => DriftCorrectReading();
     string? ICaptureSurface.UndoReading()         => UndoReading();
 

@@ -193,7 +193,8 @@ public interface ICaptureSurface
     (string? Error, double? Value, string? Kind, int? Card) RecordReading(bool crossing);
 
     /// <summary>READINGS: new card (N), drift-correct (T), undo (Ctrl+Z). Error or null.</summary>
-    string? NewReadingCard();
+    /// <summary>Card = the new card's number (#n) on success.</summary>
+    (string? Error, int? Card) NewReadingCard();
     string? DriftCorrectReading();
     string? UndoReading();
 
@@ -327,7 +328,11 @@ public sealed class CaptureControlHandler : IControlHandler
                 });
             }
             case CaptureActions.ReadingsNewCard:
-                return _surface.NewReadingCard() is { } e1 ? ControlResult.Fail(e1) : ControlResult.Success;
+            {
+                var (error, card) = _surface.NewReadingCard();
+                return error is not null ? ControlResult.Fail(error)
+                                         : ControlResult.WithData(new JsonObject { ["card"] = card });
+            }
             case CaptureActions.ReadingsDriftCorrect:
                 return _surface.DriftCorrectReading() is { } e2 ? ControlResult.Fail(e2) : ControlResult.Success;
             case CaptureActions.ReadingsUndo:

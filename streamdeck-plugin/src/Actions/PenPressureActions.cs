@@ -23,8 +23,12 @@ public sealed class PenPressureActions
     // READINGS: record into the current reading card (IAF on IAF, Max on Max).
     public const string RecordScaleUuid    = PluginUuid + ".record.scale";
     public const string RecordCrossingUuid = PluginUuid + ".record.crossing";
+    // READINGS: start a new, empty reading card (like N in the app).
+    public const string NewCardUuid        = PluginUuid + ".readings.newcard";
 
-    private static bool IsRecord(string? action) => action is RecordScaleUuid or RecordCrossingUuid;
+    /// <summary>The READINGS keys (Record Scale / Record Crossing / New Card):
+    /// no settings, follow the visible IAF / Max page, briefly show a result.</summary>
+    private static bool IsRecord(string? action) => action is RecordScaleUuid or RecordCrossingUuid or NewCardUuid;
 
     /// <summary>How long a Record key shows the value it recorded.</summary>
     private static readonly TimeSpan RecordedTitleTime = TimeSpan.FromSeconds(2);
@@ -105,7 +109,8 @@ public sealed class PenPressureActions
                                      "key-adjust-up", "key-adjust-down", "key-adjust-up-offline", "key-adjust-down-offline",
                                      "key-overview", "key-overview-offline",
                                      "key-record-scale", "key-record-scale-offline",
-                                     "key-record-crossing", "key-record-crossing-offline" })
+                                     "key-record-crossing", "key-record-crossing-offline",
+                                     "key-newcard", "key-newcard-offline" })
             _images[name] = SvgDataUri(Path.Combine(pluginDir, "imgs", name + ".svg"));
 
         _sd.EventReceived += OnEventAsync;
@@ -243,16 +248,20 @@ public sealed class PenPressureActions
             await _sd.ShowAlertAsync(key.Context);
             return;
         }
+        bool newCard = key.Action == NewCardUuid;
         var source = key.Action == RecordCrossingUuid ? "crossing" : "scale";
-        var result = await _app.SendCommandAsync("readings.record", null, source: source);
+        var result = newCard
+            ? await _app.SendCommandAsync("readings.newCard", null)
+            : await _app.SendCommandAsync("readings.record", null, source: source);
         if (!result.Ok)
         {
-            await _sd.LogAsync($"readings.record ({source}) failed: {result.Error}");
+            await _sd.LogAsync(newCard ? $"readings.newCard failed: {result.Error}"
+                                       : $"readings.record ({source}) failed: {result.Error}");
             await _sd.ShowAlertAsync(key.Context);
             return;
         }
 
-        string text = RecordedTitle(result.Data);
+        string text = newCard ? NewCardTitle(result.Data) : RecordedTitle(result.Data);
         key.ShowValueUntil = DateTime.UtcNow + RecordedTitleTime;
         await _renderLock.WaitAsync();
         try
@@ -265,6 +274,11 @@ public sealed class PenPressureActions
 
         _ = Task.Delay(RecordedTitleTime + TimeSpan.FromMilliseconds(50)).ContinueWith(_ => RenderAsync(key));
     }
+
+    /// <summary>"New\n#4" from a readings.newCard result ("New card" from an
+    /// app that doesn't send the number).</summary>
+    internal static string NewCardTitle(JsonObject? data)
+        => data?["card"] is JsonValue v && v.TryGetValue<int>(out var n) ? $"New\n#{n}" : "New\ncard";
 
     /// <summary>"10.60" (IAF) / "412.0" (Max) from a readings.record result.</summary>
     internal static string RecordedTitle(JsonObject? data)
@@ -369,12 +383,15 @@ public sealed class PenPressureActions
                 // Leave the recorded value up for its moment.
                 if (DateTime.UtcNow < key.ShowValueUntil) return;
                 bool crossing = key.Action == RecordCrossingUuid;
+                bool newCard  = key.Action == NewCardUuid;
                 var page = connected ? CurrentAccumPage() : null;
                 string what = crossing ? "Crossing" : "Scale";
-                title = page is not null
-                    ? $"Rec {Targets[page].Short}\n{what}"
-                    : $"Rec {what}\n{(connected ? "–" : "offline")}";
-                var img = crossing ? "key-record-crossing" : "key-record-scale";
+                title = newCard
+                    ? (page is not null ? "New\ncard" : $"New card\n{(connected ? "–" : "offline")}")
+                    : page is not null
+                        ? $"Rec {Targets[page].Short}\n{what}"
+                        : $"Rec {what}\n{(connected ? "–" : "offline")}";
+                var img = newCard ? "key-newcard" : crossing ? "key-record-crossing" : "key-record-scale";
                 image = page is null ? img + "-offline" : "";
             }
             else if (key.Action == AdjustUuid)
@@ -476,7 +493,7 @@ public sealed class PenPressureActions
 
         var t = Str(settings, "target");
         bool complete;
-        // Overview and Record keys have no settings: they follow the visible IAF / Max page.
+        // Overview and READINGS keys have no settings: they follow the visible IAF / Max page.
         if (key.Action == OverviewUuid || IsRecord(key.Action)) return true;
         // Dials: just the fine / coarse choice (center / width); false if unset.
         if (DialOf(key.Action) is { } dial)
@@ -527,7 +544,7 @@ public sealed class PenPressureActions
     {
         AdjustUuid   => new JsonObject { ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" },
         OverviewUuid => new JsonObject(),
-        RecordScaleUuid or RecordCrossingUuid => new JsonObject(),
+        RecordScaleUuid or RecordCrossingUuid or NewCardUuid => new JsonObject(),
         DialCenterUuid or DialWidthUuid => new JsonObject { ["coarse"] = key.Coarse },
         DialBucketUuid or DialPageUuid  => new JsonObject(),
         ClearUuid    => new JsonObject(),

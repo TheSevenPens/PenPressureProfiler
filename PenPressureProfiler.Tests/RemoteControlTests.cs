@@ -241,7 +241,7 @@ internal sealed class FakeSurface : ICaptureSurface
             return Crossing is { } cx ? (null, cx, Page, 1) : ("No crossing value right now — not recorded.", null, null, null);
         return ScaleStatus == "live" ? (null, ScaleReading, Page, 1) : ("Scale not live — not recorded.", null, null, null);
     }
-    public string? NewReadingCard()      { ReadingCalls.Add(("newCard", Page)); return ReadingError; }
+    public (string? Error, int? Card) NewReadingCard() { ReadingCalls.Add(("newCard", Page)); return (ReadingError, ReadingError is null ? 4 : null); }
     public string? DriftCorrectReading() { ReadingCalls.Add(("drift", Page)); return ReadingError; }
     public string? UndoReading()         { ReadingCalls.Add(("undo", Page)); return ReadingError; }
 
@@ -1021,6 +1021,15 @@ public class ReadingsRemoteTests
 
         _s.ReadingError = "Nothing to undo.";
         Assert.Equal("Nothing to undo.", Run(action).Error);
+    }
+
+    [Fact]
+    public void NewCard_returns_the_new_card_number()
+    {
+        _s.Page = CaptureTargets.Iaf;
+        var r = Run(CaptureActions.ReadingsNewCard);
+        Assert.True(r.Ok);
+        Assert.Equal(4, (int)r.Data!["card"]!);
     }
 
     [Fact]
