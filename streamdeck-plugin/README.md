@@ -32,7 +32,7 @@ live value (updated from any source: mouse, keyboard, keys or dials).
 | **Center Dial** | Moves the range center on **whichever of IAF or Max is showing** (never switches pages). One step per notch: 0.5 gf (IAF) / 25 gf (Max). Keeps the data. | Toggles fine (1 step per notch) / coarse (5 steps per notch); also a **Steps** setting, saved per dial. | "IAF Center" + "5 gf" (title gets "×5" when coarse) and a bar showing where it sits in 0–30 gf / 0–1000 gf. |
 | **Width Dial** | Same for the width: 1 gf / 50 gf per notch. | Fine / coarse, as above. | "IAF Width" + value + bar (1–30 gf / 50–1000 gf). |
 | **Bucket Size Dial** | Next smaller (counter-clockwise) / larger (clockwise) bucket size on the visible IAF / Max page. Keeps the data. | Nothing. | "IAF Bucket" + "0.5 gf" + bar for its place in the picker. |
-| **Page Dial** | Next (clockwise) / previous page: IAF → Max → Response → Time Series → IAF. From another page (Scale, Tablet, Settings…) clockwise goes to IAF and counter-clockwise to Time Series. Like the Page keys, **leaving IAF / Max stops the accumulator**. | Nothing. | "Page" + the page showing. |
+| **Page Dial** | Next (clockwise) / previous main navigation tab, in the app's order: IAF → Max → Response → Time Series → Scale → Tablet → IAF. About and Settings aren't in the cycle; from them clockwise goes to IAF and counter-clockwise to Tablet. Like the Page keys, **leaving IAF / Max stops the accumulator**. | Nothing. | "Page" + the page showing. |
 
 Several notches in one turn are sent as one command (`"steps"`), so the app
 redraws once. At a limit the value stops there; turning further shows ⚠. On

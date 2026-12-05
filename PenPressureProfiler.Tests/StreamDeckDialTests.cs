@@ -54,6 +54,10 @@ public class StreamDeckDialTests
         (action, steps) = DialMath.RotateCommand(DialKind.Page, +1, coarse: false)!.Value;
         Assert.True(h.Execute(new ControlCommand(null, action, null, steps)).Ok);
         Assert.Equal("max", s.Page);
+
+        s.Page = "timeseries";
+        Assert.True(h.Execute(new ControlCommand(null, action, null, steps)).Ok);
+        Assert.Equal("scale", s.Page);
     }
 
     private static JsonObject State(string page) => (JsonObject)JsonNode.Parse("""
@@ -116,6 +120,7 @@ public class StreamDeckDialTests
     [InlineData("iaf", "IAF")]
     [InlineData("timeseries", "Time Series")]
     [InlineData("scale", "Scale")]
+    [InlineData("tablet", "Tablet")]
     [InlineData("settings", "Settings")]
     public void Page_strip_shows_the_page_name(string page, string name)
         => Assert.Equal(new DialFeedback("Page", name, null, false), DialMath.Feedback(DialKind.Page, State(page), true, false));

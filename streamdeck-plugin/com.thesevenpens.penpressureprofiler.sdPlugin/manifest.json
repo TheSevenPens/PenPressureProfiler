@@ -2,7 +2,7 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "com.thesevenpens.penpressureprofiler",
   "Name": "PenPressureProfiler",
-  "Version": "1.7.0.0",
+  "Version": "1.7.1.0",
   "Author": "TheSevenPens",
   "Description": "Start/stop capture and clear on PenPressureProfiler's iaf, max, response and time series pages, and adjust the range, bucket size and page with Stream Deck + dials.",
   "URL": "https://github.com/TheSevenPens/PenPressureProfiler",
@@ -126,7 +126,7 @@
     {
       "UUID": "com.thesevenpens.penpressureprofiler.dial.page",
       "Name": "Page Dial",
-      "Tooltip": "Stream Deck + dial: turn to go to the previous / next page (IAF → Max → Response → Time Series, wrapping). Leaving IAF / Max stops the accumulator, as in the app.",
+      "Tooltip": "Stream Deck + dial: turn to go to the previous / next tab (IAF → Max → Response → Time Series → Scale → Tablet, wrapping). Leaving IAF / Max stops the accumulator, as in the app.",
       "Icon": "imgs/action-dial-page",
       "PropertyInspectorPath": "ui/inspector.html",
       "Controllers": ["Encoder"],

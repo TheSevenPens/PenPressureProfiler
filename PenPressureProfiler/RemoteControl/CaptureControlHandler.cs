@@ -44,8 +44,8 @@ public static class CaptureActions
     // Range overview chart (iaf / max): next tab, Zoom strip → Curve → Minimap → …
     public const string OverviewCycle  = "overview.cycle";
 
-    // Next / previous capture page (iaf → max → response → timeseries → iaf),
-    // from whichever page is showing. No target.
+    // Next / previous main navigation tab (iaf → max → response → timeseries →
+    // scale → tablet → iaf), from whichever page is showing. No target.
     public const string PageNext     = "page.next";
     public const string PagePrevious = "page.previous";
 
@@ -57,17 +57,23 @@ public static class CaptureActions
     public static bool TakesSteps(string action)
         => AccumulatorAdjustment(action) is not null || action is PageNext or PagePrevious;
 
-    /// <summary>The capture page <paramref name="delta"/> pages away from
-    /// <paramref name="currentPage"/> in <see cref="CaptureTargets.All"/> order,
-    /// wrapping around. From another page (scale, tablet, about, settings, which
-    /// come after time series in the app's navigation) +1 is iaf and −1 is time series.</summary>
+    /// <summary>The main navigation tabs page.next / page.previous cycle
+    /// through, in the app's order. About and settings (after tablet in the
+    /// strip) are left out.</summary>
+    public static readonly IReadOnlyList<string> NavPages =
+        [CaptureTargets.Iaf, CaptureTargets.Max, CaptureTargets.Response, CaptureTargets.TimeSeries, "scale", "tablet"];
+
+    /// <summary>The tab <paramref name="delta"/> tabs away from
+    /// <paramref name="currentPage"/> in <see cref="NavPages"/> order, wrapping
+    /// around. From another page (about, settings, which come after tablet in
+    /// the app's navigation) +1 is iaf and −1 is tablet.</summary>
     public static string StepPage(string currentPage, int delta)
     {
-        var pages = CaptureTargets.All;
+        var pages = NavPages;
         int n = pages.Count;
         int i = -1;
         for (int k = 0; k < n; k++) if (pages[k] == currentPage) i = k;
-        // Off the capture pages, stand "between" time series and iaf.
+        // Off the cycled tabs, stand "between" tablet and iaf.
         int next = i >= 0 ? i + delta : (delta > 0 ? delta - 1 : n + delta);
         return pages[((next % n) + n) % n];
     }
@@ -118,7 +124,8 @@ public interface ICaptureSurface
 
     bool IsCapturing(string target);
 
-    /// <summary>Navigates to a capture page.</summary>
+    /// <summary>Navigates to a page: a capture page, or "scale" / "tablet"
+    /// (page.next / page.previous). Unknown names are ignored.</summary>
     void ShowPage(string target);
 
     /// <summary>Presses the visible page's Start/Stop button, exactly as the

@@ -572,26 +572,30 @@ public class CaptureControlHandlerTests
     // current page, delta, expected
     [InlineData("iaf",        +1, "max")]
     [InlineData("max",        +1, "response")]
-    [InlineData("timeseries", +1, "iaf")]          // wraps
-    [InlineData("iaf",        -1, "timeseries")]   // wraps
+    [InlineData("timeseries", +1, "scale")]
+    [InlineData("scale",      +1, "tablet")]
+    [InlineData("tablet",     +1, "iaf")]          // wraps
+    [InlineData("iaf",        -1, "tablet")]       // wraps
+    [InlineData("scale",      -1, "timeseries")]
     [InlineData("response",   -1, "max")]
     [InlineData("iaf",        +2, "response")]
-    [InlineData("max",        +4, "max")]          // full turn
-    [InlineData("max",        -9, "iaf")]
-    [InlineData("settings",   +1, "iaf")]          // off the capture pages: after time series
-    [InlineData("scale",      -1, "timeseries")]
-    [InlineData("tablet",     +2, "max")]
-    [InlineData("about",      -4, "iaf")]
-    public void StepPage_wraps_through_the_capture_pages(string page, int delta, string expected)
+    [InlineData("max",        +6, "max")]          // full turn
+    [InlineData("max",        -9, "scale")]
+    [InlineData("settings",   +1, "iaf")]          // about / settings: after tablet
+    [InlineData("settings",   -1, "tablet")]
+    [InlineData("about",      +2, "max")]
+    [InlineData("about",      -6, "iaf")]
+    public void StepPage_wraps_through_the_main_tabs(string page, int delta, string expected)
         => Assert.Equal(expected, CaptureActions.StepPage(page, delta));
 
     [Theory]
     [InlineData(CaptureActions.PageNext,     "iaf",        1, "max")]
-    [InlineData(CaptureActions.PageNext,     "timeseries", 1, "iaf")]
-    [InlineData(CaptureActions.PagePrevious, "iaf",        1, "timeseries")]
+    [InlineData(CaptureActions.PageNext,     "timeseries", 1, "scale")]
+    [InlineData(CaptureActions.PageNext,     "tablet",     1, "iaf")]
+    [InlineData(CaptureActions.PagePrevious, "iaf",        1, "tablet")]
     [InlineData(CaptureActions.PageNext,     "iaf",        3, "timeseries")]
-    [InlineData(CaptureActions.PagePrevious, "settings",   1, "timeseries")]
-    [InlineData(CaptureActions.PageNext,     "scale",      1, "iaf")]
+    [InlineData(CaptureActions.PagePrevious, "settings",   1, "tablet")]
+    [InlineData(CaptureActions.PageNext,     "scale",      1, "tablet")]
     public void Page_next_and_previous_navigate_from_the_visible_page(string action, string page, int steps, string expected)
     {
         _s.Page = page;
@@ -605,10 +609,25 @@ public class CaptureControlHandlerTests
     public void Page_next_a_full_turn_stays_put_and_accepts_current()
     {
         _s.Page = "max";
-        Assert.True(Run(CaptureActions.PageNext, "current", 4).Ok);
+        Assert.True(Run(CaptureActions.PageNext, "current", CaptureActions.NavPages.Count).Ok);
         Assert.Equal("max", _s.Page);
         Assert.Equal(0, _s.Navigations);
     }
+
+    [Fact]
+    public void Page_show_still_refuses_scale_and_tablet()
+    {
+        // Only page.next / page.previous reach scale / tablet; the Page keys
+        // (page.show) keep to the capture pages.
+        _s.Page = "iaf";
+        Assert.False(Run(CaptureActions.ShowPage, "scale").Ok);
+        Assert.False(Run(CaptureActions.ShowPage, "tablet").Ok);
+        Assert.Equal(0, _s.Navigations);
+    }
+
+    [Fact]
+    public void Nav_pages_are_the_capture_pages_then_scale_and_tablet()
+        => Assert.Equal(["iaf", "max", "response", "timeseries", "scale", "tablet"], CaptureActions.NavPages);
 
     [Fact]
     public void Page_next_takes_no_target()

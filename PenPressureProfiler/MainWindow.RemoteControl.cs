@@ -53,7 +53,8 @@ public partial class MainWindow : ICaptureSurface
     void ICaptureSurface.ShowPage(string target)
     {
         var i = Array.IndexOf(PivotPageNames, target);
-        if (i >= 0 && i < PivotModes.Length) pivot_nav.SelectedIndex = i;
+        // Capture pages, plus scale / tablet for page.next / page.previous.
+        if (i >= 0 && i <= TabletPageIndex) pivot_nav.SelectedIndex = i;
     }
 
     // Same buttons and enabled check as the Space / Delete hotkeys.
