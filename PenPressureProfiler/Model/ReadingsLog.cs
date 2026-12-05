@@ -282,19 +282,29 @@ public sealed class ReadingsLog
         [JsonPropertyName("rows")]    public List<ReadingCard>? Rows { get; set; }
     }
 
-    /// <summary>Loads saved cards. Never throws: a missing or bad file gives an
-    /// empty log. The undo history isn't saved. A file in the earlier table
-    /// format becomes one card per row, values kept, IDs empty (the old Pen
-    /// column was the pen model, not an ID), the last card current.</summary>
+    /// <summary>Why the last <see cref="Load"/> couldn't read the file (it was
+    /// set aside, see there), or null when it loaded fine or there was none.</summary>
+    public string? LoadProblem { get; private set; }
+
+    /// <summary>
+    /// Loads saved cards. Never throws: a missing file gives an empty log. The
+    /// undo history isn't saved. A file in the earlier table format becomes one
+    /// card per row, values kept, IDs empty (the old Pen column was the pen
+    /// model, not an ID), the last card current.
+    /// <para>A file that can't be read or parsed is never overwritten: it is
+    /// moved aside as <c>readings.corrupt-yyyyMMdd-HHmmss.json</c> (copied if it
+    /// can't be moved) and <see cref="LoadProblem"/> says so. If it can't even be
+    /// copied, saving is turned off for this session so it isn't lost.</para>
+    /// </summary>
     public static ReadingsLog Load(string? path = null)
     {
         var log = new ReadingsLog();
+        path ??= DefaultPath;
         try
         {
-            path ??= DefaultPath;
             if (!File.Exists(path)) return log;
-            var model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(path), JsonOptions);
-            if (model is null) return log;
+            var model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(path), JsonOptions)
+                        ?? throw new JsonException("The file is empty.");
 
             if (model.Cards is { } cards)
             {
@@ -315,20 +325,63 @@ public sealed class ReadingsLog
                 ? log._cards[i - 1]
                 : log._cards.LastOrDefault();
         }
-        catch { log.Clear(); }
+        catch (Exception ex)
+        {
+            log.Clear();
+            log.SetAsideUnreadable(path, ex);
+        }
         return log;
     }
 
-    /// <summary>Saves the cards. Never throws; a failed save is ignored.</summary>
-    public void Save(string? path = null)
+    /// <summary>When saving is off because an unreadable file couldn't be kept.</summary>
+    public bool SaveBlocked { get; private set; }
+
+    private void SetAsideUnreadable(string path, Exception ex)
     {
+        var dir    = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var backup = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(path)}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}.json");
         try
         {
-            path ??= DefaultPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var model = new FileModel { Cards = _cards, Current = Current?.Index };
-            File.WriteAllText(path, JsonSerializer.Serialize(model, JsonOptions));
+            try   { File.Move(path, backup); }
+            catch { File.Copy(path, backup, overwrite: false); }
+            LoadProblem = $"Couldn't read the saved readings ({ex.Message}). The file was kept as {Path.GetFileName(backup)}; starting empty.";
         }
-        catch { }
+        catch
+        {
+            SaveBlocked = true;
+            LoadProblem = $"Couldn't read the saved readings ({ex.Message}), and couldn't back the file up, so readings won't be saved this session: {path}";
+        }
+    }
+
+    /// <summary>
+    /// Saves the cards, crash-safe: writes a temp file in the same folder,
+    /// flushes it to disk, then swaps it in for the old file in one step, so a
+    /// crash or power cut mid-save leaves either the old file or the new one,
+    /// never a half-written one. Returns false (never throws) when the save
+    /// failed or saving is off (<see cref="SaveBlocked"/>).
+    /// </summary>
+    public bool Save(string? path = null)
+    {
+        if (SaveBlocked) return false;
+        path ??= DefaultPath;
+        var tmp = path + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            var model = new FileModel { Cards = _cards, Current = Current?.Index };
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(model, JsonOptions);
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.Write(bytes);
+                fs.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, path, overwrite: true);   // atomic replace on the same volume
+            return true;
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch { }
+            return false;
+        }
     }
 }

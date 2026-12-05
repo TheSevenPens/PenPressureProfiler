@@ -124,11 +124,36 @@ public partial class MainWindow
         ReadingsNote(null);
     }
 
-    /// <summary>Saves the cards and redraws the list.</summary>
+    /// <summary>Saves the cards to disk right away (synchronously, crash-safe;
+    /// see ReadingsLog.Save) and redraws the list. Every change goes through here.</summary>
     private void ReadingsChanged()
     {
-        _readings.Save();
+        SaveReadings();
         RefreshReadingsTable();
+    }
+
+    /// <summary>Writes readings.json now; a failure is shown in the pane and
+    /// stays there until a later save works.</summary>
+    private void SaveReadings()
+    {
+        if (_readings.Save())
+        {
+            if (_readingsStickyNote is not null) { _readingsStickyNote = null; ReadingsNote(null); }
+            return;
+        }
+        _readingsStickyNote = _readings.SaveBlocked
+            ? _readings.LoadProblem
+            : $"Couldn't save readings to {ReadingsLog.DefaultPath}. They're kept in the app, but won't survive a restart until a save works.";
+        ReadingsNote(null);
+    }
+
+    /// <summary>Called once at startup: shows the cards, and any problem reading
+    /// the saved file (shown until the next successful save).</summary>
+    private void InitReadings()
+    {
+        RefreshReadingsTable();
+        _readingsStickyNote = _readings.LoadProblem;
+        ReadingsNote(null);
     }
 
     private void RefreshReadingsTable()
@@ -172,19 +197,23 @@ public partial class MainWindow
         // Update in place (no rebuild), so a double-click on the ID still lands.
         foreach (var other in listBox_readings.ItemsSource as IEnumerable<ReadingCardView> ?? [])
             other.IsCurrent = ReferenceEquals(other, v);
-        _readings.Save();   // the current card is saved, so it survives a restart
+        SaveReadings();   // the current card is saved, so it survives a restart
     }
 
+    /// <summary>A save / load problem: shown whenever no short note is.</summary>
+    private string? _readingsStickyNote;
+
     /// <summary>Shows a short note under the cards for a few seconds (null
-    /// clears it). Returns the text, so failures can return it as their reason.</summary>
+    /// clears it, back to any save / load problem). Returns the text, so
+    /// failures can return it as their reason.</summary>
     private string? ReadingsNote(string? text)
     {
         if (txt_readings_status is null) return text;
-        txt_readings_status.Text = text ?? "";
+        txt_readings_status.Text = text ?? _readingsStickyNote ?? "";
         _readingStatusTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Normal, (_, _) =>
         {
             _readingStatusTimer!.Stop();
-            txt_readings_status.Text = "";
+            txt_readings_status.Text = _readingsStickyNote ?? "";
         });
         _readingStatusTimer.Stop();
         if (text is not null) _readingStatusTimer.Start();

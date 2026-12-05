@@ -321,7 +321,7 @@ public partial class MainWindow : Window
         StartScaleHealthTimer();
 
         UpdateScaleDot();
-        RefreshReadingsTable();
+        InitReadings();
 
         // Stream Deck / remote control (localhost). After _viewModeReady so
         // commands can switch pages.

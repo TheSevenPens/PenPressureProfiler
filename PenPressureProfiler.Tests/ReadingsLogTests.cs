@@ -277,17 +277,102 @@ public class ReadingsLogTests
     }
 
     [Fact]
-    public void Load_of_a_missing_or_corrupt_file_is_empty()
+    public void Load_of_a_missing_file_is_empty_with_no_problem()
     {
-        var path = TempPath();
-        Assert.Empty(ReadingsLog.Load(path).Cards);
+        var log = ReadingsLog.Load(TempPath());
+        Assert.Empty(log.Cards);
+        Assert.Null(log.Current);
+        Assert.Null(log.LoadProblem);
+    }
+
+    // ── Persistence: temp folder per test ──────────────────────────────────
+
+    private static string TempDir()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"readings-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    [Fact]
+    public void Every_change_reloads_identically_after_each_save()
+    {
+        var dir = TempDir();
         try
         {
-            File.WriteAllText(path, "{ not json");
+            var path = Path.Combine(dir, "readings.json");
+            var log = new ReadingsLog();
+            void SavedAndReloads()
+            {
+                Assert.True(log.Save(path));
+                var back = ReadingsLog.Load(path);
+                Assert.Equal(Snap(log), Snap(back));
+                Assert.Equal(log.Cards.Select(c => c.Id), back.Cards.Select(c => c.Id));
+                Assert.Equal(log.Cards.Select(c => (c.Iaf, c.IafOffset, c.Max, c.MaxOffset)),
+                             back.Cards.Select(c => (c.Iaf, c.IafOffset, c.Max, c.MaxOffset)));
+                Assert.Equal(log.Current?.Index, back.Current?.Index);
+            }
+
+            log.NewCard();                      SavedAndReloads();
+            log.SetId(1, "HUP.0002");           SavedAndReloads();
+            log.Record(ReadingKind.Iaf, 10.6);  SavedAndReloads();
+            log.DriftCorrect(3.1);              SavedAndReloads();
+            log.Record(ReadingKind.Max, 412.3); SavedAndReloads();
+            log.NewCard();                      SavedAndReloads();
+            log.Select(1);                      SavedAndReloads();
+            log.Undo();                         SavedAndReloads();
+            log.Clear();                        SavedAndReloads();
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public void Save_creates_the_folder_and_leaves_no_temp_file()
+    {
+        var dir = TempDir();
+        try
+        {
+            var path = Path.Combine(dir, "sub", "readings.json");
+            var log = new ReadingsLog();
+            log.Record(ReadingKind.Iaf, 1.25);
+            Assert.True(log.Save(path));
+            log.Record(ReadingKind.Max, 300);
+            Assert.True(log.Save(path));        // replaces the existing file
+
+            Assert.Equal(new[] { "readings.json" }, Directory.GetFiles(Path.Combine(dir, "sub")).Select(Path.GetFileName));
+            Assert.Equal(new[] { "1||1.25|300" }, Snap(ReadingsLog.Load(path)));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("")]
+    [InlineData("null")]
+    public void A_corrupt_file_is_kept_aside_not_overwritten(string content)
+    {
+        var dir = TempDir();
+        try
+        {
+            var path = Path.Combine(dir, "readings.json");
+            File.WriteAllText(path, content);
+
             var log = ReadingsLog.Load(path);
             Assert.Empty(log.Cards);
-            Assert.Null(log.Current);
+            Assert.NotNull(log.LoadProblem);
+            Assert.False(log.SaveBlocked);
+
+            var backup = Assert.Single(Directory.GetFiles(dir, "readings.corrupt-*.json"));
+            Assert.Equal(content, File.ReadAllText(backup));
+            Assert.Contains(Path.GetFileName(backup), log.LoadProblem);
+            Assert.False(File.Exists(path));
+
+            // Saving afterwards writes a fresh file; the backup stays.
+            log.Record(ReadingKind.Iaf, 2);
+            Assert.True(log.Save(path));
+            Assert.Equal(content, File.ReadAllText(backup));
+            Assert.Equal(new[] { "1||2|-" }, Snap(ReadingsLog.Load(path)));
         }
-        finally { File.Delete(path); }
+        finally { Directory.Delete(dir, recursive: true); }
     }
 }
