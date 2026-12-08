@@ -86,10 +86,10 @@
                 <TextBlock Classes="status-group" Text="PRESSURE"/>
                 <controls:LabeledReading x:Name="reading_pressure_raw"
                                          Caption="Raw" CaptionWidth="28" ValueWidth="44"/>
-                <!-- Tablet max raw pressure from WinTab (DVC_NPRESSURE axMax), or the
-                     Settings override when on. Set when the pen session starts or the
-                     override changes; "-" on non-WinTab backends. OVR flags an active
-                     override so a set-and-forget value stays visible. -->
+                <!-- Tablet max raw pressure from WinTab (DVC_NPRESSURE axMax), minus one
+                     when the Settings off-by-one correction is on. Set when the pen
+                     session starts or the correction changes; "-" on non-WinTab backends.
+                     OVR flags an active correction so a set-and-forget setting stays visible. -->
                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <controls:LabeledReading x:Name="reading_pressure_max"
                                              Caption="Max" CaptionWidth="30" ValueWidth="44" Value="-"
@@ -986,22 +986,15 @@
                                   ToolTip.Tip="Only record scale samples while the pen is in proximity. With the pen lifted away the scale still reports the tablet's resting weight; this drops those samples. Off (default) records regardless of proximity."/>
                     </StackPanel>
 
-                    <!-- Max-pressure override (MainWindow.MaxPressure.cs). -->
+                    <!-- Max-pressure off-by-one correction (MainWindow.MaxPressure.cs). -->
                     <TextBlock Classes="zune-section" Text="tablet"/>
                     <StackPanel Spacing="8" HorizontalAlignment="Left" MaxWidth="560">
                         <CheckBox x:Name="chk_max_override"
-                                  Content="Override max pressure"
+                                  Content="Correct off-by-one max pressure"
                                   IsCheckedChanged="chk_max_override_Changed"/>
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <TextBlock Classes="zune-label" Text="treat as max" VerticalAlignment="Center"/>
-                            <NumericUpDown x:Name="num_max_override"
-                                           Minimum="1" Maximum="65535" Increment="1"
-                                           FormatString="0" Width="140"
-                                           ValueChanged="num_max_override_Changed"/>
-                        </StackPanel>
                         <TextBlock x:Name="txt_max_override_driver" FontSize="15" TextWrapping="Wrap"/>
                         <TextBlock Classes="zune-label" TextWrapping="Wrap"
-                                   Text="For tablets whose hardest press never reaches the max the driver reports (e.g. 8190 when the driver says 8191). The raw value set here counts as 100% pressure, and the max page uses it as its target. WinTab only. The status bar shows OVR next to Max while it is on."/>
+                                   Text="For tablets whose driver reports a max one higher than the pen ever reaches (e.g. the driver says 8191 but the hardest press reads 8190). When on, the driver's max minus one counts as 100% pressure, and the max page uses it as its target, so it keeps working when you switch to a tablet with a different max. WinTab only. The status bar shows OVR next to Max while it is on."/>
                     </StackPanel>
 
                     <TextBlock Classes="zune-section" Text="appearance"/>

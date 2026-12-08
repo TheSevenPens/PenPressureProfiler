@@ -69,15 +69,24 @@ public sealed class UserSettings
     [JsonPropertyName("accumulatorMinCount")]
     public int? AccumulatorMinCount { get; set; }
 
-    /// <summary>Whether the tablet max-pressure override is on. Null (never
-    /// set) means off. See <see cref="MaxPressureMath"/>.</summary>
-    [JsonPropertyName("maxPressureOverrideEnabled")]
-    public bool? MaxPressureOverrideEnabled { get; set; }
+    /// <summary>Whether the tablet max-pressure off-by-one correction is on
+    /// (treat the driver's max minus one as the max). Null (never set) means
+    /// off. See <see cref="MaxPressureMath"/>.</summary>
+    [JsonPropertyName("maxPressureOffByOneFix")]
+    public bool? MaxPressureOffByOneFix { get; set; }
 
-    /// <summary>Raw pressure to treat as the tablet's max when the override is
-    /// on (WinTab only). Kept when the override is switched off.</summary>
+    /// <summary>Legacy (before the off-by-one correction): whether the fixed
+    /// max-pressure override was on. Read only to migrate; <see cref="Load"/>
+    /// clears it so it drops out of the file on the next save.</summary>
+    [JsonPropertyName("maxPressureOverrideEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyMaxPressureOverrideEnabled { get; set; }
+
+    /// <summary>Legacy: the fixed raw max the old override used. Dropped on
+    /// load; the correction is relative to the driver's max instead.</summary>
     [JsonPropertyName("maxPressureOverride")]
-    public int? MaxPressureOverride { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LegacyMaxPressureOverride { get; set; }
 
     public static UserSettings Load(string? path = null)
     {
@@ -85,12 +94,26 @@ public sealed class UserSettings
         {
             path ??= DefaultPath;
             if (!File.Exists(path)) return new UserSettings();
-            return JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path)) ?? new UserSettings();
+            var settings = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path)) ?? new UserSettings();
+            settings.MigrateLegacy();
+            return settings;
         }
         catch (Exception)
         {
             return new UserSettings();
         }
+    }
+
+    /// <summary>Carries an old fixed max-pressure override over to the
+    /// off-by-one correction. The old override was nearly always used for the
+    /// off-by-one case (8191 reported, 8190 reached), so "on" stays "on"; the
+    /// fixed number itself is dropped.</summary>
+    private void MigrateLegacy()
+    {
+        if (MaxPressureOffByOneFix is null && LegacyMaxPressureOverrideEnabled is { } wasOn)
+            MaxPressureOffByOneFix = wasOn;
+        LegacyMaxPressureOverrideEnabled = null;
+        LegacyMaxPressureOverride        = null;
     }
 
     public void Save(string? path = null)

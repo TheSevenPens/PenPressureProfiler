@@ -53,7 +53,7 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 ## Server → client
 
 ```json
-{"type": "hello", "protocol": 1, "app": "PenPressureProfiler", "version": "1.28.0",
+{"type": "hello", "protocol": 1, "app": "PenPressureProfiler", "version": "1.29.0",
  "actions": ["capture.toggle", "capture.start", "capture.stop", "clear", "page.show",
              "range.center.increase", "range.center.decrease", "range.width.increase",
              "range.width.decrease", "bucket.increase", "bucket.decrease", "overview.cycle",
