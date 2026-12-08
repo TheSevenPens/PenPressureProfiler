@@ -326,9 +326,72 @@ amber; other rows use plain zebra striping. The cell that just changed is
 highlighted orange. (Blue and amber, rather than blue and purple, stay distinct
 for red-green colour-blind readers.)
 
+### Readings (right of the BUCKETS table)
+
+**READINGS** is a column of **reading cards**, one per pen. Each card shows the
+pen's **ID** — your own inventory number, e.g. `HUP.0002` (`—` until you enter
+one) — over its **IAF (gf)** and **Max (gf)**. The cards are saved
+automatically (`%LOCALAPPDATA%\PenPressureProfiler\readings.json`) and survive
+restarts.
+
+- **New card** (or **N**) adds an empty card at the bottom and makes it the
+  **current** card (accent border). Click any card to make it current.
+- **Record** (or **Enter**) stores the scale's live reading in the current
+  card: as **IAF** on the iaf page (rounded to 0.01 gf), as **Max** on the max
+  page (rounded to 0.1 gf). With no cards yet, it makes one first. A value
+  already on the card is never overwritten: you get *IAF already recorded on
+  this card — press N for a new card*. It only records while the scale is live
+  (reading, no error, a reading in the last second); otherwise it shows
+  *Scale not live — not recorded*. The value just recorded flashes briefly.
+- **Record crossing** (or **Shift+Enter**) records the range overview's **50%
+  crossing value** instead — the `≈ x gf` the chart header shows, where % over
+  first rises through 50% (same counts and Min count filter as the chart). Same
+  rules as Record (current card, no overwrite, rounding), but the scale needn't
+  be live; with no crossing showing you get *No crossing value right now — not
+  recorded*. Such values carry a small **c** after them, and the tooltip says
+  *From the 50% crossing value*.
+- The **⋯** button at the top right of a card opens a menu:
+  - **Duplicate** inserts a copy right after it (ID, values, drift corrections
+    and crossing marks included) and makes the copy current.
+  - **Delete** removes the card at once, with no confirmation: *Card #n deleted
+    — Ctrl+Z to undo*. If it was current, the next card becomes current (the
+    previous one if it was the last).
+  - **Erase IAF** / **Erase Max** empty that value as if you had never
+    recorded it: its drift correction and crossing mark go too, and you can
+    record into the slot again. Greyed out when the slot is empty. If it was
+    the last recorded value, **T** has nothing to correct until you record
+    another. *IAF erased from card #n — Ctrl+Z to undo*.
+- **Double-click the ID** to edit it (Enter keeps, Esc cancels), on any card,
+  with or without readings.
+- **Drift-correct** (or **T**) fixes scale drift: after lifting the pen, if the
+  scale doesn't read 0, it subtracts the live scale reading from the **last
+  recorded** reading (e.g. 10.60 − 3.10 = 7.50). Corrected values show in teal
+  with a trailing `*`, and the tooltip shows the sum. Each reading can be
+  corrected **once**: trying again shows *Already drift-corrected*. The result
+  isn't clamped, so a correction bigger than the reading gives a negative value.
+- **Undo** (or **Ctrl+Z**) reverts the last change, newest first: a drift
+  correction (back to the recorded value, correctable again), a recorded value,
+  a new or duplicated card (removing it), a deleted card (back in its place,
+  made current), or an erased value (back with its correction and mark). This
+  session only; ID edits aren't undone.
+- **Copy** puts the cards on the clipboard as a Markdown table (`# | ID | IAF |
+  Max`), with `—` for empty values. It holds just the final numbers (drift
+  corrections already applied), with no `*`, crossing marks or notes, so other
+  tools can read it. The marks stay on the cards on screen.
+- **Clear all…** deletes every card after you confirm.
+
+A readings file from the earlier table version is converted on load: each row
+becomes a card with its values and an empty ID.
+
+The keys work on the iaf and max pages only, not while typing in a field (the
+same rules as **Space** / **Delete**); they're listed on the Settings page.
+With the Stream Deck plugin, the **Record Scale Reading**, **Record Crossing
+Value**, **New Reading Card** and **Drift Correct** keys do the same as Enter,
+Shift+Enter, N and T, and briefly show the result on the key.
+
 ### Range overview (right of the table)
 
-To the right of the BUCKETS table is a live **range overview**: where your
+To the right of the BUCKETS table and the READINGS cards is a live **range overview**: where your
 focus range sits on the full force scale (0–30 gf for IAF, 0–1000 gf for Max,
 wider if the range goes past it), and how **% at-or-over** runs through it.
 Pick one of three drawings with the tabs above it; the app remembers your

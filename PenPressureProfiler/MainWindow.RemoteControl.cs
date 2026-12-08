@@ -144,6 +144,28 @@ public partial class MainWindow : ICaptureSurface
         return null;
     }
 
+    // READINGS: the same methods as the buttons and hotkeys (MainWindow.Readings.cs).
+    (string? Error, double? Value, string? Kind, int? Card) ICaptureSurface.RecordReading(bool crossing)
+    {
+        var (error, value, kind) = RecordReading(crossing ? ReadingSource.Crossing : ReadingSource.Scale);
+        return (error, value, kind switch { ReadingKind.Iaf => "iaf", ReadingKind.Max => "max", _ => null },
+                error is null ? _readings.Current?.Index : null);
+    }
+    (string? Error, int? Card) ICaptureSurface.NewReadingCard()
+    {
+        var error = NewReadingCard();
+        return (error, error is null ? _readings.Current?.Index : null);
+    }
+    (string? Error, double? Value, double? Raw, double? Offset, string? Kind, int? Card) ICaptureSurface.DriftCorrectReading()
+    {
+        if (DriftCorrectReading() is { } error) return (error, null, null, null, null, null);
+        // The correction just applied is to the last recorded value.
+        if (_readings.LastRecorded is not { } last) return (null, null, null, null, null, null);
+        return (null, last.Card.Value(last.Kind), last.Card.Get(last.Kind), last.Card.Offset(last.Kind),
+                last.Kind == ReadingKind.Iaf ? "iaf" : "max", last.Card.Index);
+    }
+    string? ICaptureSurface.UndoReading()         => UndoReading();
+
     string ICaptureSurface.RangeOverviewTab => chart_range_overview.Variant.ToName();
 
     int ICaptureSurface.AccumulatorMinCount => _accumMinCount;

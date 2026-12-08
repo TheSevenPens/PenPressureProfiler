@@ -13,15 +13,19 @@ namespace PenPressureProfiler.RemoteControl;
 /// <summary>A command from a client: "do <see cref="Action"/> on <see cref="Target"/>",
 /// <see cref="Steps"/> times as one update (for actions that take a count, such
 /// as a dial turned several notches; 1 when the message has no "steps").
-/// <see cref="Id"/> is the client's correlation id, echoed in the result.</summary>
-public sealed record ControlCommand(string? Id, string Action, string? Target, int Steps = 1);
+/// <see cref="Id"/> is the client's correlation id, echoed in the result.
+/// <see cref="Source"/> is an optional qualifier some actions take (e.g. where
+/// a recorded value comes from); null when the message has no "source".</summary>
+public sealed record ControlCommand(string? Id, string Action, string? Target, int Steps = 1, string? Source = null);
 
 /// <summary>Outcome of a command. <see cref="Error"/> is a human-readable reason
-/// when <see cref="Ok"/> is false.</summary>
-public sealed record ControlResult(bool Ok, string? Error = null)
+/// when <see cref="Ok"/> is false. <see cref="Data"/> is optional extra output
+/// (sent as "data"), e.g. the value an action recorded.</summary>
+public sealed record ControlResult(bool Ok, string? Error = null, JsonObject? Data = null)
 {
     public static ControlResult Success { get; } = new(true);
     public static ControlResult Fail(string error) => new(false, error);
+    public static ControlResult WithData(JsonObject data) => new(true, null, data);
 }
 
 /// <summary>Describes the app in the hello message: who it is and which
@@ -88,8 +92,12 @@ public static class ControlProtocol
                 int steps = 1;
                 if (obj["steps"] is not null && !TryGetSteps(obj["steps"], out steps))
                     return Invalid(id, $"\"steps\" must be a whole number from 1 to {MaxSteps}.");
+                string? source = null;
+                if (obj["source"] is not null && !TryGetString(obj, "source", out source))
+                    return Invalid(id, "\"source\" must be a string.");
                 return new ControlMessage(ControlMessageKind.Command, id,
-                    new ControlCommand(id, action.Trim(), string.IsNullOrWhiteSpace(target) ? null : target.Trim(), steps), null);
+                    new ControlCommand(id, action.Trim(), string.IsNullOrWhiteSpace(target) ? null : target.Trim(), steps,
+                                       string.IsNullOrWhiteSpace(source) ? null : source.Trim()), null);
 
             default:
                 return Invalid(id, $"Unknown message type \"{type}\".");
@@ -112,6 +120,7 @@ public static class ControlProtocol
     {
         var o = new JsonObject { ["type"] = "result", ["id"] = id, ["ok"] = result.Ok };
         if (result.Error is not null) o["error"] = result.Error;
+        if (result.Data is not null) o["data"] = result.Data.DeepClone();
         return Serialize(o);
     }
 

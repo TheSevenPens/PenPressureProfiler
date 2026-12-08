@@ -321,6 +321,7 @@ public partial class MainWindow : Window
         StartScaleHealthTimer();
 
         UpdateScaleDot();
+        InitReadings();
 
         // Stream Deck / remote control (localhost). After _viewModeReady so
         // commands can switch pages.
@@ -1490,6 +1491,11 @@ public partial class MainWindow : Window
     [
         ("Space",              "Start / stop capture (iaf, max, response, time series)"),
         ("Delete / Backspace", "Clear: accumulator buckets on iaf / max; all captures on response / time series"),
+        ("Enter",              "Record the live scale reading into the current reading card (IAF on iaf, Max on max)"),
+        ("Shift+Enter",        "Record the range overview's 50% crossing value into the current reading card, when it shows one (iaf / max)"),
+        ("N",                  "New reading card: an empty card at the bottom, made current (iaf / max)"),
+        ("T",                  "Drift-correct the last recorded reading: subtract the live scale reading, once (iaf / max)"),
+        ("Ctrl+Z",             "Undo the last drift correction, reading, new card, duplicate or delete (iaf / max)"),
     ];
 
     /// <summary>Fills the Settings page's keyboard-shortcut table from CaptureHotkeys.</summary>
@@ -1524,6 +1530,7 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (TryReadingsHotkey(e)) return;   // Enter / Shift+Enter / N / T / Ctrl+Z on iaf / max (MainWindow.Readings.cs)
         if (e.KeyModifiers != KeyModifiers.None) return;
         if (e.Key is not (Key.Space or Key.Delete or Key.Back)) return;
         if (IsKeyboardEntryFocused()) return;

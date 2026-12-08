@@ -172,6 +172,7 @@ public sealed class RangeOverviewChart : Control
         }
     }
 
+    // Same number READINGS records (RangeOverviewData.ShownCrossing50): _d holds the filtered counts.
     private double? Crossing() => RangeOverviewMath.Crossing50(_d.MinGf, _d.BucketWidth, _d.Under, _d.Over);
 
     // ── Shared pieces ───────────────────────────────────────────────────────

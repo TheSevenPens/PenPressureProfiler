@@ -46,6 +46,9 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
   below take it; `steps` > 1 on any other action fails with `ok: false`. A
   bad value (0, 2.5, a string) is a malformed message. Apps from before
   `steps` existed ignore it and do one step.
+- `source` is optional: a string qualifier for the actions that take one
+  (`readings.record`: `"scale"` or `"crossing"`). Sent to any other action it
+  fails with `ok: false`; a non-string is a malformed message.
 
 ## Server → client
 
@@ -54,10 +57,12 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
  "actions": ["capture.toggle", "capture.start", "capture.stop", "clear", "page.show",
              "range.center.increase", "range.center.decrease", "range.width.increase",
              "range.width.decrease", "bucket.increase", "bucket.decrease", "overview.cycle",
-             "page.next", "page.previous", "range.center.toReading"],
+             "page.next", "page.previous", "range.center.toReading",
+             "readings.record", "readings.newCard", "readings.driftCorrect", "readings.undo"],
  "targets": ["iaf", "max", "response", "timeseries"]}
 
 {"type": "result", "id": "17", "ok": true}
+{"type": "result", "id": "20", "ok": true, "data": {"value": 7.46, "kind": "iaf", "source": "crossing", "card": 3}}
 {"type": "result", "id": "19", "ok": false, "error": "Unknown target \"foo\". Expected one of: iaf, max, response, timeseries."}
 
 {"type": "state", "page": "iaf",
@@ -74,6 +79,8 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 - `hello` is sent once per WebSocket connection. `protocol` changes only for
   incompatible changes.
 - `result` answers every command (or a malformed message, with `ok: false`).
+  Some actions add a `data` object (app-defined), e.g. what `readings.record`
+  stored. Clients that don't know it ignore it.
 - `state` is sent on connect, after `getState`, and whenever it changes (from
   any source: mouse, keyboard shortcut or remote). Identical states aren't
   repeated. Apart from `type`, its fields are app-defined.
@@ -91,6 +98,8 @@ All messages are single JSON objects (UTF-8, one per WebSocket text frame).
 | `range.center.toReading` | iaf / max only; `target` optional, as for center. Set the center to the scale's current reading (the live "physical" value), clamped to the center limits and rounded to 0.01 gf (what the Center spinner shows; not snapped to the step, like a typed value). **Only while the scale is live** (`state.scale` is `"live"`: reading, no error, a reading in the last second, the green dot in the app); otherwise `ok: false` ("The scale isn't reading." / "…no data is arriving."). **Keeps the data.** No `steps`. The Stream Deck Center Dial sends it on push. |
 | `range.width.increase` / `range.width.decrease` | Same for the width (1 gf on iaf, 50 gf on max; limits 1–30 / 50–1000 gf). **Keeps the data.** |
 | `bucket.increase` / `bucket.decrease` | iaf / max only; `target` optional, as for center. Select the next larger / smaller bucket size in the picker (iaf 0.1, 0.2, 0.25, 0.5, 1 gf; max 5, 10, 25, 50, 100, 200 gf). **Keeps the data.** |
+| `readings.record` | iaf / max only; `target` optional, as for center. Records into the current **reading card** (IAF on iaf, Max on max), exactly like Enter / Shift+Enter in the app; a card is created if there are none. **`source`**: `"scale"` (default) = the live scale reading, **only while the scale is live**; `"crossing"` = the range overview's 50% crossing, exactly as the chart shows it (same counts and Min count filter), **only when it shows one** (the scale needn't be live). Rounded to 0.01 gf (IAF) / 0.1 gf (Max). Never overwrites: if the card already has that value, `ok: false` ("IAF already recorded on this card — press N for a new card."). Other refusals: "Scale not live — not recorded.", "No crossing value right now — not recorded.". On success `data` = `{"value", "kind": "iaf" \| "max", "source", "card"}` (card number). Saved immediately. No `steps`. The Stream Deck **Record Scale Reading** / **Record Crossing Value** keys send it. |
+| `readings.newCard` / `readings.driftCorrect` / `readings.undo` | iaf / max only; `target` optional, as for center. The READINGS pane's N, T and Ctrl+Z: a new empty current card (`data` = `{"card"}`, its number; the Stream Deck **New Reading Card** key sends it); subtract the live scale reading from the most recently recorded value (once per value, scale must be live; `data` = `{"value", "raw", "offset", "kind", "card"}`: the corrected value, the value as recorded, the subtracted reading; the Stream Deck **Drift Correct** key sends it); undo the last correction / value / new card / duplicate / delete / erase. `ok: false` with the app's note when refused (e.g. "Already drift-corrected.", "Nothing to undo."). No `steps`, no `source`. |
 | `page.next` / `page.previous` | Takes **no target** (or `"current"`) and **takes `steps`**. Switch to the next / previous main navigation tab from the one showing, in the app's order and wrapping: iaf → max → response → timeseries → scale → tablet → iaf. About and settings aren't in the cycle; from them (they come after tablet in the app) `page.next` goes to iaf and `page.previous` to tablet. Unlike `page.show` (capture pages only), this reaches scale and tablet. Leaving iaf / max stops the accumulator, as with `page.show`. A full turn (`steps` 6) stays put. |
 | `overview.cycle` | iaf / max only; `target` optional, as for center. Show the next range overview chart tab: Zoom strip → Curve → Minimap → Zoom strip, exactly like clicking the tab (saved as `rangeOverviewTab` in settings.json). One setting shared by both pages. Data is untouched. |
 

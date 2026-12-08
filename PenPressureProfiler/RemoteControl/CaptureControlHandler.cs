@@ -53,9 +53,24 @@ public static class CaptureActions
     public const string PageNext     = "page.next";
     public const string PagePrevious = "page.previous";
 
+    // READINGS cards (iaf / max). readings.record takes "source": "scale"
+    // (default: the live reading, scale must be live) or "crossing" (the range
+    // overview's 50% crossing, when it shows one). It answers with
+    // "data": {"value", "kind", "source", "card"}.
+    public const string ReadingsRecord       = "readings.record";
+    public const string ReadingsNewCard      = "readings.newCard";
+    public const string ReadingsDriftCorrect = "readings.driftCorrect";
+    public const string ReadingsUndo         = "readings.undo";
+
     public static readonly IReadOnlyList<string> All =
         [Toggle, Start, Stop, Clear, ShowPage, CenterUp, CenterDown, WidthUp, WidthDown, BucketUp, BucketDown, OverviewCycle,
-         PageNext, PagePrevious, CenterToReading];
+         PageNext, PagePrevious, CenterToReading, ReadingsRecord, ReadingsNewCard, ReadingsDriftCorrect, ReadingsUndo];
+
+    /// <summary>"source" values for <see cref="ReadingsRecord"/>.</summary>
+    public static readonly IReadOnlyList<string> RecordSources = ["scale", "crossing"];
+
+    public static bool IsReadingsAction(string action)
+        => action is ReadingsRecord or ReadingsNewCard or ReadingsDriftCorrect or ReadingsUndo;
 
     /// <summary>Actions that take a "steps" count (&gt; 1 is refused on the others).</summary>
     public static bool TakesSteps(string action)
@@ -85,7 +100,7 @@ public static class CaptureActions
     /// <summary>Actions that only make sense on iaf / max and may omit the
     /// target (= the visible iaf / max page).</summary>
     public static bool IsAccumulatorPageAction(string action)
-        => AccumulatorAdjustment(action) is not null || action is OverviewCycle or CenterToReading;
+        => AccumulatorAdjustment(action) is not null || action is OverviewCycle or CenterToReading || IsReadingsAction(action);
 
     /// <summary>For an accumulator-setting action: which setting and which way.</summary>
     public static (AccumulatorSetting Setting, int Direction)? AccumulatorAdjustment(string action) => action switch
@@ -171,6 +186,20 @@ public interface ICaptureSurface
     /// null on success.</summary>
     string? CycleRangeOverview();
 
+    /// <summary>Records into the visible page's current READINGS card (IAF on
+    /// iaf, Max on max), from the live scale reading or the range overview's
+    /// 50% crossing, exactly as Enter / Shift+Enter do. Returns the stored
+    /// value and kind ("iaf" / "max"), or an error message.</summary>
+    (string? Error, double? Value, string? Kind, int? Card) RecordReading(bool crossing);
+
+    /// <summary>READINGS: new card (N), drift-correct (T), undo (Ctrl+Z). Error or null.</summary>
+    /// <summary>Card = the new card's number (#n) on success.</summary>
+    (string? Error, int? Card) NewReadingCard();
+    /// <summary>On success: the corrected value, the value as recorded, the
+    /// subtracted scale reading, its kind ("iaf" / "max") and card number.</summary>
+    (string? Error, double? Value, double? Raw, double? Offset, string? Kind, int? Card) DriftCorrectReading();
+    string? UndoReading();
+
     /// <summary>The iaf / max charts' "Min count" filter (0–20): counts below it
     /// are hidden in the range overview (the table shows all). Shared by both pages.</summary>
     int AccumulatorMinCount { get; }
@@ -218,6 +247,11 @@ public sealed class CaptureControlHandler : IControlHandler
             return ControlResult.Fail("\"steps\" must be at least 1.");
         if (command.Steps > 1 && !CaptureActions.TakesSteps(action))
             return ControlResult.Fail($"\"{action}\" doesn't take \"steps\".");
+        var source = command.Source?.ToLowerInvariant();
+        if (source is not null && action != CaptureActions.ReadingsRecord)
+            return ControlResult.Fail($"\"{action}\" doesn't take \"source\".");
+        if (source is not null && !CaptureActions.RecordSources.Contains(source))
+            return ControlResult.Fail($"Unknown source \"{command.Source}\". Expected one of: {string.Join(", ", CaptureActions.RecordSources)}.");
 
         var adjust = CaptureActions.AccumulatorAdjustment(action);
         bool accumPageOnly = CaptureActions.IsAccumulatorPageAction(action);
@@ -281,6 +315,38 @@ public sealed class CaptureControlHandler : IControlHandler
         if (action == CaptureActions.CenterToReading)
             return _surface.CenterOnScaleReading() is { } readingError
                 ? ControlResult.Fail(readingError) : ControlResult.Success;
+
+        switch (action)
+        {
+            case CaptureActions.ReadingsRecord:
+            {
+                bool crossing = source == "crossing";
+                var (error, value, kind, card) = _surface.RecordReading(crossing);
+                if (error is not null) return ControlResult.Fail(error);
+                return ControlResult.WithData(new JsonObject
+                {
+                    ["value"] = value, ["kind"] = kind,
+                    ["source"] = crossing ? "crossing" : "scale", ["card"] = card,
+                });
+            }
+            case CaptureActions.ReadingsNewCard:
+            {
+                var (error, card) = _surface.NewReadingCard();
+                return error is not null ? ControlResult.Fail(error)
+                                         : ControlResult.WithData(new JsonObject { ["card"] = card });
+            }
+            case CaptureActions.ReadingsDriftCorrect:
+            {
+                var (error, value, raw, offset, kind, card) = _surface.DriftCorrectReading();
+                if (error is not null) return ControlResult.Fail(error);
+                return ControlResult.WithData(new JsonObject
+                {
+                    ["value"] = value, ["raw"] = raw, ["offset"] = offset, ["kind"] = kind, ["card"] = card,
+                });
+            }
+            case CaptureActions.ReadingsUndo:
+                return _surface.UndoReading() is { } e3 ? ControlResult.Fail(e3) : ControlResult.Success;
+        }
 
         if (action == CaptureActions.OverviewCycle)
             return _surface.CycleRangeOverview() is { } cycleError
