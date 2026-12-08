@@ -40,23 +40,22 @@ public sealed class PenSessionManager : IDisposable
     /// </summary>
     public int DriverMaxPressure => _session?.MaxPressure ?? 0;
 
-    /// <summary>Max-pressure override from Settings. Applies to WinTab only;
-    /// see <see cref="MaxPressureMath"/>.</summary>
-    public bool MaxPressureOverrideEnabled { get; set; }
-    public int? MaxPressureOverride        { get; set; }
+    /// <summary>Max-pressure off-by-one correction from Settings. Applies to
+    /// WinTab only; see <see cref="MaxPressureMath"/>.</summary>
+    public bool MaxPressureOffByOneFix { get; set; }
 
     public bool IsWintab => _api is InputApi.WintabSystem or InputApi.WintabDigitizer;
 
-    /// <summary>True when the override is replacing the driver's max.</summary>
+    /// <summary>True when the off-by-one correction is replacing the driver's max.</summary>
     public bool IsMaxPressureOverridden =>
-        IsWintab && MaxPressureMath.IsActive(MaxPressureOverrideEnabled, MaxPressureOverride, DriverMaxPressure);
+        IsWintab && MaxPressureMath.IsActive(MaxPressureOffByOneFix, DriverMaxPressure);
 
     /// <summary>
     /// Max raw pressure used for normalization (100%) and the accumulator's
-    /// max target: the override when active, else the driver's value. 0 if no
-    /// session is running.
+    /// max target: the driver's value minus one when the off-by-one correction
+    /// is active, else the driver's value. 0 if no session is running.
     /// </summary>
-    public int MaxPressure => IsMaxPressureOverridden ? MaxPressureOverride!.Value : DriverMaxPressure;
+    public int MaxPressure => IsMaxPressureOverridden ? DriverMaxPressure - 1 : DriverMaxPressure;
 
     public PenSessionManager(
         Control                    penInputSurface,

@@ -3,24 +3,30 @@ namespace PenPressureProfiler.Tests;
 public class MaxPressureMathTests
 {
     [Theory]
-    [InlineData(false, 8190, 8191, false)]  // switched off
-    [InlineData(true,  null, 8191, false)]  // no value
-    [InlineData(true,  0,    8191, false)]  // invalid value
-    [InlineData(true,  8190, 0,    false)]  // no driver max (no session)
-    [InlineData(true,  8190, 8191, true)]
-    public void IsActive(bool enabled, int? value, int driverMax, bool expected)
-        => Assert.Equal(expected, MaxPressureMath.IsActive(enabled, value, driverMax));
+    [InlineData(false, 8191, false)]  // switched off
+    [InlineData(true,  0,    false)]  // no driver max (no session)
+    [InlineData(true,  1,    false)]  // correction would leave no range
+    [InlineData(true,  8191, true)]
+    public void IsActive(bool enabled, int driverMax, bool expected)
+        => Assert.Equal(expected, MaxPressureMath.IsActive(enabled, driverMax));
 
-    [Fact]
-    public void Effective_UsesOverrideWhenActive()
-        => Assert.Equal(8190, MaxPressureMath.Effective(8191, true, 8190));
+    [Theory]
+    [InlineData(8191, 8190)]
+    [InlineData(4095, 4094)]
+    [InlineData(1023, 1022)]
+    public void Effective_IsOneBelowDriverMaxWhenOn(int driverMax, int expected)
+        => Assert.Equal(expected, MaxPressureMath.Effective(driverMax, true));
 
     [Fact]
     public void Effective_UsesDriverMaxWhenOff()
-        => Assert.Equal(8191, MaxPressureMath.Effective(8191, false, 8190));
+        => Assert.Equal(8191, MaxPressureMath.Effective(8191, false));
 
     [Fact]
-    public void Normalize_ReachesFullAtOverride()
+    public void Effective_UsesDriverMaxWhenNoSession()
+        => Assert.Equal(0, MaxPressureMath.Effective(0, true));
+
+    [Fact]
+    public void Normalize_ReachesFullAtCorrectedMax()
         => Assert.Equal(1.0, MaxPressureMath.Normalize(8190, 8190));
 
     [Fact]
@@ -32,19 +38,43 @@ public class MaxPressureMathTests
         => Assert.Equal(0.0, MaxPressureMath.Normalize(100, 0));
 
     [Fact]
-    public void UserSettings_SaveAndLoad_KeepsOverride()
+    public void UserSettings_SaveAndLoad_KeepsOffByOneFix()
+        => WithTempPath(path =>
+        {
+            new UserSettings { MaxPressureOffByOneFix = true }.Save(path);
+            Assert.True(UserSettings.Load(path).MaxPressureOffByOneFix);
+        });
+
+    [Theory]
+    [InlineData(true,  true)]
+    [InlineData(false, false)]
+    public void UserSettings_Load_MigratesOldOverride(bool oldEnabled, bool expected)
+        => WithTempPath(path =>
+        {
+            File.WriteAllText(path,
+                $$"""{ "maxPressureOverrideEnabled": {{(oldEnabled ? "true" : "false")}}, "maxPressureOverride": 8190 }""");
+            var loaded = UserSettings.Load(path);
+            Assert.Equal(expected, loaded.MaxPressureOffByOneFix);
+
+            // The old keys drop out of the file on the next save.
+            loaded.Save(path);
+            string json = File.ReadAllText(path);
+            Assert.DoesNotContain("maxPressureOverride", json);
+        });
+
+    [Fact]
+    public void UserSettings_Load_NewSettingWinsOverOld()
+        => WithTempPath(path =>
+        {
+            File.WriteAllText(path,
+                """{ "maxPressureOffByOneFix": false, "maxPressureOverrideEnabled": true }""");
+            Assert.False(UserSettings.Load(path).MaxPressureOffByOneFix);
+        });
+
+    private static void WithTempPath(Action<string> body)
     {
         var path = Path.Combine(Path.GetTempPath(), $"ppp-settings-{Guid.NewGuid():N}.json");
-        try
-        {
-            new UserSettings { MaxPressureOverrideEnabled = true, MaxPressureOverride = 8190 }.Save(path);
-            var loaded = UserSettings.Load(path);
-            Assert.True(loaded.MaxPressureOverrideEnabled);
-            Assert.Equal(8190, loaded.MaxPressureOverride);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        try { body(path); }
+        finally { File.Delete(path); }
     }
 }
