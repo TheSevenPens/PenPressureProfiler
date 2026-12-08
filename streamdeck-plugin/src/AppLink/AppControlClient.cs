@@ -58,8 +58,10 @@ public sealed class AppControlClient : IAsyncDisposable
         _connectionCts?.Cancel();   // the loop reconnects on the new port
     }
 
-    /// <summary>Sends a command and waits for its result. Fails fast when not connected.</summary>
-    public async Task<CommandOutcome> SendCommandAsync(string action, string? target, TimeSpan? timeout = null)
+    /// <summary>Sends a command and waits for its result. Fails fast when not
+    /// connected. <paramref name="steps"/> &gt; 1 asks the app to apply the action
+    /// that many times as one change (e.g. a dial turned several notches).</summary>
+    public async Task<CommandOutcome> SendCommandAsync(string action, string? target, int steps = 1, TimeSpan? timeout = null)
     {
         if (!IsConnected || _ws is not { } ws) return new CommandOutcome(false, "Not connected to the app.");
 
@@ -69,6 +71,7 @@ public sealed class AppControlClient : IAsyncDisposable
         try
         {
             var msg = new JsonObject { ["type"] = "command", ["id"] = id, ["action"] = action, ["target"] = target };
+            if (steps > 1) msg["steps"] = steps;
             try { await SendAsync(ws, msg.ToJsonString()); }
             catch (Exception ex) { return new CommandOutcome(false, $"Couldn't send to the app: {ex.Message}"); }
             var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout ?? TimeSpan.FromSeconds(3)));

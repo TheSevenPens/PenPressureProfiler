@@ -22,6 +22,16 @@ public sealed record StreamDeckEvent(
 {
     /// <summary>payload.settings (per-action or global, depending on the event).</summary>
     public JsonObject Settings => Payload?["settings"] as JsonObject ?? new JsonObject();
+
+    /// <summary>payload.controller on willAppear etc.: "Keypad" or "Encoder" (a dial).</summary>
+    public string? Controller => (Payload?["controller"] as JsonValue)?.ToString();
+
+    /// <summary>dialRotate: payload.ticks, notches turned since the last event
+    /// (positive = clockwise). 0 for other events.</summary>
+    public int Ticks => Payload?["ticks"] is JsonValue v && v.TryGetValue<int>(out var t) ? t : 0;
+
+    /// <summary>dialRotate: payload.pressed, whether the dial was held down while turning.</summary>
+    public bool Pressed => Payload?["pressed"] is JsonValue v && v.TryGetValue<bool>(out var p) && p;
 }
 
 public sealed class StreamDeckConnection : IAsyncDisposable
@@ -130,6 +140,34 @@ public sealed class StreamDeckConnection : IAsyncDisposable
     public Task SetStateAsync(string context, int state)
         => SendAsync(new JsonObject { ["event"] = "setState", ["context"] = context, ["payload"] = new JsonObject { ["state"] = state } });
 
+    // ── Dials (Stream Deck +, Controllers: ["Encoder"]) ──────────────────────
+    // Events: dialRotate (payload.ticks, payload.pressed), dialDown, dialUp,
+    // touchTap (payload.tapPos, payload.hold). See StreamDeckEvent.Ticks / Pressed.
+
+    /// <summary>Updates items of the dial's touch-strip layout. Each key is a
+    /// layout item ("title", "icon", "value", "indicator"…); its value is the
+    /// item's value, or an object of item properties ({"value":…, "opacity":…}).</summary>
+    public Task SetFeedbackAsync(string context, JsonObject feedback)
+        => SendAsync(new JsonObject { ["event"] = "setFeedback", ["context"] = context, ["payload"] = feedback.DeepClone() });
+
+    /// <summary>Switches the dial's touch-strip layout ("$A1", "$B1"… or a
+    /// layout JSON file path relative to the plugin).</summary>
+    public Task SetFeedbackLayoutAsync(string context, string layout)
+        => SendAsync(new JsonObject { ["event"] = "setFeedbackLayout", ["context"] = context, ["payload"] = new JsonObject { ["layout"] = layout } });
+
+    /// <summary>Changes what Stream Deck says the dial does (null = keep the manifest's).</summary>
+    public Task SetTriggerDescriptionAsync(string context, string? rotate = null, string? push = null,
+                                           string? touch = null, string? longTouch = null)
+    {
+        var payload = new JsonObject();
+        if (rotate is not null) payload["rotate"] = rotate;
+        if (push is not null) payload["push"] = push;
+        if (touch is not null) payload["touch"] = touch;
+        if (longTouch is not null) payload["longTouch"] = longTouch;
+        return SendAsync(new JsonObject { ["event"] = "setTriggerDescription", ["context"] = context, ["payload"] = payload });
+    }
+
+    /// <summary>Flashes the alert icon on a key or a dial's touch strip.</summary>
     public Task ShowAlertAsync(string context)
         => SendAsync(new JsonObject { ["event"] = "showAlert", ["context"] = context });
 

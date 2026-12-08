@@ -45,19 +45,26 @@ public static class AccumRange
     public static double ClampCenter(AccumRangeSpec s, double center) => Math.Clamp(center, s.CenterMin, s.CenterMax);
     public static double ClampWidth(AccumRangeSpec s, double width)   => Math.Clamp(width, s.WidthMin, s.WidthMax);
 
-    /// <summary>One step up or down from <paramref name="value"/>, landing on the
-    /// step grid (so an off-grid value from a file snaps to the next grid point
-    /// in that direction), clamped to the limits. Null if already at the limit.</summary>
+    /// <summary>|<paramref name="direction"/>| steps up (+) or down (−) from
+    /// <paramref name="value"/>, landing on the step grid (so an off-grid value
+    /// from a file snaps to the next grid point in that direction, which counts
+    /// as the first step), clamped to the limits. Null if already at the limit.</summary>
     public static double? Step(double value, int direction, double step, double min, double max)
     {
         if (direction == 0 || step <= 0) return null;
         double k = value / step;
         double kNext = direction > 0
-            ? Math.Floor(k + 1e-9) + 1
-            : Math.Ceiling(k - 1e-9) - 1;
+            ? Math.Floor(k + 1e-9) + direction
+            : Math.Ceiling(k - 1e-9) + direction;
         double next = Math.Clamp(Math.Round(kNext * step, 6), min, max);
         return Math.Abs(next - value) < 1e-9 ? null : next;
     }
+
+    /// <summary>The center for "center on the scale's reading": the reading
+    /// clamped to the center limits and rounded to 0.01 gf (what the center
+    /// spinner shows). Not snapped to the step grid, like a typed value.</summary>
+    public static double CenterOnReading(AccumRangeSpec s, double readingGf)
+        => Math.Round(ClampCenter(s, readingGf), 2);
 
     public static double? StepCenter(AccumRangeSpec s, double center, int direction)
         => Step(center, direction, s.CenterStep, s.CenterMin, s.CenterMax);

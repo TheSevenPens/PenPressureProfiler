@@ -20,6 +20,20 @@ public sealed class PenPressureActions
     public const string PageUuid    = PluginUuid + ".page";
     public const string AdjustUuid  = PluginUuid + ".adjust";
     public const string OverviewUuid = PluginUuid + ".overview";
+    // Dials (Stream Deck +). Each is its own action, so any can go on any dial.
+    public const string DialCenterUuid = PluginUuid + ".dial.center";
+    public const string DialWidthUuid  = PluginUuid + ".dial.width";
+    public const string DialBucketUuid = PluginUuid + ".dial.bucket";
+    public const string DialPageUuid   = PluginUuid + ".dial.page";
+
+    private static DialKind? DialOf(string? action) => action switch
+    {
+        DialCenterUuid => DialKind.Center,
+        DialWidthUuid  => DialKind.Width,
+        DialBucketUuid => DialKind.Bucket,
+        DialPageUuid   => DialKind.Page,
+        _ => null,
+    };
     public const int    DefaultPort = 47820;
     private const string DefaultTarget = "iaf";
 
@@ -57,6 +71,10 @@ public sealed class PenPressureActions
         // Adjust keys only.
         public string Setting { get; set; } = "center";
         public bool Up { get; set; } = true;
+        // Dials only: coarse steps (push / tap toggles; saved in the settings).
+        public bool Coarse { get; set; }
+        /// <summary>The dial's touch strip as last sent (JSON), so unchanged state isn't re-sent.</summary>
+        public string? ShownFeedback { get; set; }
         /// <summary>What the key shows now, so unchanged state isn't re-sent.</summary>
         public (bool Connected, bool On, string Title, string Image)? Shown { get; set; }
     }
@@ -93,6 +111,7 @@ public sealed class PenPressureActions
                 var key = _keys.GetOrAdd(ctx, _ => new Key(e.Action!, ctx));
                 if (!ReadSettings(key, e.Settings)) await _sd.SetSettingsAsync(ctx, ToSettings(key));
                 key.Shown = null;
+                key.ShownFeedback = null;
                 await RenderAsync(key);
                 break;
             }
@@ -103,6 +122,14 @@ public sealed class PenPressureActions
             case "didReceiveSettings" when e.Context is { } ctx && _keys.TryGetValue(ctx, out var key):
                 ReadSettings(key, e.Settings);
                 await RenderAsync(key);
+                break;
+
+            case "dialRotate" when e.Context is { } ctx && DialOf(e.Action) is { } dial:
+                await OnDialRotateAsync(_keys.GetOrAdd(ctx, _ => new Key(e.Action!, ctx)), dial, e);
+                break;
+
+            case "dialDown" or "touchTap" when e.Context is { } ctx && DialOf(e.Action) is { } dial:
+                await OnDialPushAsync(_keys.GetOrAdd(ctx, _ => new Key(e.Action!, ctx)), dial, e);
                 break;
 
             case "keyDown" when e.Context is { } ctx && IsOurs(e.Action):
@@ -187,6 +214,65 @@ public sealed class PenPressureActions
         // Other keys repaint when the app broadcasts its new state.
     }
 
+    /// <summary>A dial turned: all of the event's notches go to the app as one
+    /// command ("steps"). Center / width / bucket act on whichever of IAF / Max
+    /// is showing and never switch pages, like the Adjust keys; elsewhere they
+    /// just alert. The page dial moves to the next / previous capture page.</summary>
+    private async Task OnDialRotateAsync(Key key, DialKind dial, StreamDeckEvent e)
+    {
+        ReadSettings(key, e.Settings);
+        if (DialMath.RotateCommand(dial, e.Ticks, key.Coarse) is not { } cmd) return;
+
+        if (!_app.IsConnected || (dial != DialKind.Page && CurrentAccumPage() is null))
+        {
+            await _sd.ShowAlertAsync(key.Context);
+            return;
+        }
+
+        var result = await _app.SendCommandAsync(cmd.Action, null, cmd.Steps);
+        if (!result.Ok)
+        {
+            // E.g. already at a limit. The strip repaints from the app's state.
+            await _sd.LogAsync($"{cmd.Action} ×{cmd.Steps} failed: {result.Error}");
+            await _sd.ShowAlertAsync(key.Context);
+            key.ShownFeedback = null;
+            await RenderAsync(key);
+        }
+        // Otherwise the strip repaints when the app broadcasts its new state.
+    }
+
+    /// <summary>Dial pushed or its strip tapped: the center dial centers on the
+    /// scale's current reading (the app refuses unless the scale is live: ⚠);
+    /// the width dial toggles fine / coarse steps (saved with the dial); the
+    /// others do nothing.</summary>
+    private async Task OnDialPushAsync(Key key, DialKind dial, StreamDeckEvent e)
+    {
+        ReadSettings(key, e.Settings);
+        switch (DialMath.PushAction(dial))
+        {
+            case DialPush.ToggleCoarse:
+                key.Coarse = !key.Coarse;
+                await _sd.SetSettingsAsync(key.Context, ToSettings(key));
+                await RenderAsync(key);
+                break;
+
+            case DialPush.Command when DialMath.PushCommand(dial) is { } action:
+                if (!_app.IsConnected || CurrentAccumPage() is null)
+                {
+                    await _sd.ShowAlertAsync(key.Context);
+                    return;
+                }
+                var result = await _app.SendCommandAsync(action, null);
+                if (!result.Ok)
+                {
+                    await _sd.LogAsync($"{action} failed: {result.Error}");
+                    await _sd.ShowAlertAsync(key.Context);
+                }
+                // On success the strip repaints from the app's new state.
+                break;
+        }
+    }
+
     private async Task RenderAllAsync()
     {
         foreach (var key in _keys.Values) await RenderAsync(key);
@@ -197,6 +283,12 @@ public sealed class PenPressureActions
         await _renderLock.WaitAsync();
         try
         {
+            if (DialOf(key.Action) is { } dial)
+            {
+                await RenderDialAsync(key, dial);
+                return;
+            }
+
             bool connected = _app.IsConnected;
             var state = _app.State;
             var names = Targets.TryGetValue(key.Target, out var n) ? n : (Title: key.Target, Short: key.Target);
@@ -268,6 +360,27 @@ public sealed class PenPressureActions
         finally { _renderLock.Release(); }
     }
 
+    /// <summary>Paints a dial's touch strip (layout $B1, or $A1 for the page
+    /// dial: no bar). Call under the render lock.</summary>
+    private async Task RenderDialAsync(Key key, DialKind dial)
+    {
+        var f = DialMath.Feedback(dial, _app.State, _app.IsConnected, key.Coarse);
+        double opacity = f.Dimmed ? 0.35 : 1.0;
+        var feedback = new JsonObject
+        {
+            ["title"] = f.Title,
+            ["value"] = new JsonObject { ["value"] = f.Value, ["opacity"] = f.Dimmed ? 0.6 : 1.0 },
+            ["icon"]  = new JsonObject { ["opacity"] = opacity },
+        };
+        if (f.Indicator is { } bar)
+            feedback["indicator"] = new JsonObject { ["value"] = bar, ["opacity"] = opacity };
+
+        var json = feedback.ToJsonString();
+        if (key.ShownFeedback == json) return;
+        key.ShownFeedback = json;
+        await _sd.SetFeedbackAsync(key.Context, feedback);
+    }
+
     /// <summary>Tells an open property inspector whether the app is reachable.</summary>
     private Task SendStatusAsync(string action, string context)
         => _sd.SendToPropertyInspectorAsync(action, context, new JsonObject
@@ -278,7 +391,8 @@ public sealed class PenPressureActions
             ["version"]   = (string?)_app.Hello?["version"],
         });
 
-    private static bool IsOurs(string? action) => action is CaptureUuid or ClearUuid or PageUuid or AdjustUuid or OverviewUuid;
+    private static bool IsOurs(string? action)
+        => action is CaptureUuid or ClearUuid or PageUuid or AdjustUuid or OverviewUuid || DialOf(action) is not null;
 
     /// <summary>Reads a key's settings, falling back to defaults. Returns false
     /// if any value was missing/invalid (so the defaults should be saved).</summary>
@@ -290,6 +404,18 @@ public sealed class PenPressureActions
         bool complete;
         // Overview keys have no settings: they follow the visible IAF / Max page.
         if (key.Action == OverviewUuid) return true;
+        // Dials: just the fine / coarse choice (center / width); false if unset.
+        if (DialOf(key.Action) is { } dial)
+        {
+            if (!DialMath.HasCoarse(dial)) return true;
+            if (settings["coarse"] is JsonValue cv && cv.TryGetValue<bool>(out var coarse))
+            {
+                key.Coarse = coarse;
+                return true;
+            }
+            key.Coarse = false;
+            return false;
+        }
         // Clear keys have no page (they clear whichever capture page is
         // showing). Keys from plugin ≤ 1.5 stored one: report incomplete so
         // willAppear re-saves the settings without it.
@@ -327,6 +453,8 @@ public sealed class PenPressureActions
     {
         AdjustUuid   => new JsonObject { ["setting"] = key.Setting, ["direction"] = key.Up ? "up" : "down" },
         OverviewUuid => new JsonObject(),
+        DialCenterUuid or DialWidthUuid => new JsonObject { ["coarse"] = key.Coarse },
+        DialBucketUuid or DialPageUuid  => new JsonObject(),
         ClearUuid    => new JsonObject(),
         _            => new JsonObject { ["target"] = key.Target },
     };

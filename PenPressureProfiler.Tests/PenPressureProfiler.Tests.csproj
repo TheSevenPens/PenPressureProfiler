@@ -19,6 +19,12 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- The Stream Deck plugin is a separate self-contained exe; its pure dial
+       logic is compiled in here so it can be tested without referencing it. -->
+  <ItemGroup>
+    <Compile Include="..\streamdeck-plugin\src\Actions\DialMath.cs" Link="StreamDeckPlugin\DialMath.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\PenPressureProfiler\PenPressureProfiler.csproj" />
   </ItemGroup>
